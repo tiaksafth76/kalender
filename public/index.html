@@ -32,7 +32,7 @@
     input, select, textarea { width: 100%; padding: 10px 11px; font-size: 14px; border: 1px solid var(--border); border-radius: 10px; background: var(--card); color: var(--text); font-family: inherit; }
     textarea { min-height: 96px; resize: vertical; }
     .btn { border: none; border-radius: 10px; padding: 10px 14px; font-size: 13px; font-weight: 600; cursor: pointer; display: inline-flex; align-items: center; justify-content: center; gap: 6px; text-decoration: none; white-space: nowrap; }
-    .btn:disabled { opacity: 0.55; cursor: not-allowed; }
+    .btn:disabled { opacity: 0.5; cursor: not-allowed; }
     .btn-primary { background: var(--primary); color: #ffffff; }
     .btn-ok { background: var(--ok); color: #ffffff; }
     .btn-warn { background: var(--warn-soft); color: var(--warn); }
@@ -61,6 +61,7 @@
     .chips { display: flex; gap: 6px; flex-wrap: wrap; margin-bottom: 10px; }
     .chip { border: 1px solid var(--border); background: var(--card); color: var(--text); padding: 6px 11px; border-radius: 999px; font-size: 12px; font-weight: 600; cursor: pointer; }
     .chip.active { background: var(--primary); border-color: var(--primary); color: #ffffff; }
+    .chip:disabled { opacity: 0.45; cursor: not-allowed; }
     .alert { padding: 10px 12px; border-radius: 10px; font-size: 13px; margin-bottom: 10px; }
     .alert-warn { background: var(--warn-soft); color: var(--warn); }
     .alert-ok { background: var(--ok-soft); color: var(--ok); }
@@ -113,9 +114,24 @@
   </div>
 
   <script>
+    function getOrCreateDeviceToken() {
+      let tok = localStorage.getItem('kalender_device_token');
+      if (!tok) {
+        tok = (window.crypto && crypto.randomUUID)
+          ? crypto.randomUUID()
+          : 'dev-' + Date.now() + '-' + Math.random().toString(36).slice(2, 12);
+        localStorage.setItem('kalender_device_token', tok);
+      }
+      return tok;
+    }
+
+    const DEVICE_TOKEN = getOrCreateDeviceToken();
+
     const state = {
       tab: 'dashboard',
       dashFilter: 'terkirim',
+      dashSearch: '',
+      adminSearch: '',
       data: { settings: { tarif_motor: 20000, tarif_mobil: 50000, tarif_ikut: 0 }, couriers: [], plottings: [], items: [] },
       session: JSON.parse(localStorage.getItem('kalender_session') || '{"p1":"","p2":"","p3":"","kendaraan":"Motor"}'),
       selectedPlotId: null,
@@ -132,13 +148,17 @@
     }
     function rupiah(n) { return 'Rp' + Number(n || 0).toLocaleString('id-ID'); }
     function teamText(s) { return [s.p1 || s.petugas, s.p2 || s.petugas_2, s.p3 || s.petugas_3].filter(Boolean).join(', '); }
+    function shortTime(ts) {
+      const m = String(ts || '').match(/(\d{2}:\d{2})/);
+      return m ? m[1] : '';
+    }
 
     function toast(msg) {
       const el = document.getElementById('toast');
       el.textContent = msg;
       el.style.display = 'block';
       clearTimeout(toast._t);
-      toast._t = setTimeout(() => { el.style.display = 'none'; }, 2800);
+      toast._t = setTimeout(() => { el.style.display = 'none'; }, 3000);
     }
 
     function showThanksModal(teamName, msg) {
@@ -154,7 +174,10 @@
     }
 
     async function apiGet() {
-      const res = await fetch('/api/state', { cache: 'no-store' });
+      const res = await fetch('/api/state', {
+        cache: 'no-store',
+        headers: { 'X-Device-Token': DEVICE_TOKEN }
+      });
       const data = await res.json();
       if (!res.ok) throw new Error(data.error || 'Gagal memuat data.');
       state.data = data;
@@ -211,13 +234,17 @@
         const hold = list.filter(i => i.status === 'tunda').length;
         const pPct = list.length ? Math.round((done / list.length) * 100) : 0;
         const t = teamText(p);
+        const lockedOther = p.status === 'dalam_pengiriman' && !p.is_mine;
+        const timeRange = p.waktu_ambil
+          ? ` (${shortTime(p.waktu_ambil)}${p.waktu_selesai ? ' → ' + shortTime(p.waktu_selesai) : ''})`
+          : '';
         const sub = p.status === 'dalam_pengiriman'
-          ? `Sedang dibawa: ${esc(t)} (${esc(p.kendaraan)})`
+          ? `${p.is_mine ? 'Rute kamu' : 'Dibawa'}: ${esc(t)}${timeRange}`
           : (p.status === 'selesai'
-            ? `Tuntas oleh: ${esc(t)}`
+            ? `Tuntas: ${esc(t)}${timeRange}`
             : (p.status === 'belum_tuntas' ? 'Terbuka — bisa dilanjutkan tim lain' : 'Siap diambil'));
         return `
-          <button type="button" class="pick-card" data-jump-plot="${p.id}">
+          <button type="button" class="pick-card ${lockedOther ? 'locked' : ''}" data-jump-plot="${p.id}" ${lockedOther ? 'disabled' : ''}>
             <div class="row" style="width:100%;">
               <strong>${esc(p.nama_rute)}</strong>
               ${plotBadge(p.status)}
@@ -229,7 +256,13 @@
         `;
       }).join('');
 
-      const filtered = items.filter(i => i.status === state.dashFilter);
+      const q = state.dashSearch.trim().toLowerCase();
+      const filtered = items.filter(i => {
+        if (i.status !== state.dashFilter) return false;
+        if (!q) return true;
+        return (i.nama || '').toLowerCase().includes(q) || (i.area || '').toLowerCase().includes(q);
+      });
+
       const monitorRows = filtered.map(i => {
         const p = plotMap[i.plotting_id] || {};
         return `
@@ -262,7 +295,10 @@
           <div class="pick-grid">${plotCards || '<div class="sub-muted">Belum ada plotting.</div>'}</div>
         </div>
         <div class="card">
-          <h2>Pantauan Pengantaran</h2>
+          <div class="row" style="margin-bottom:8px;">
+            <h2 style="margin:0;">Pantauan Pengantaran</h2>
+            <input id="dash-search" type="search" placeholder="Cari nama tujuan..." value="${esc(state.dashSearch)}" style="max-width:210px;padding:7px 10px;font-size:13px;">
+          </div>
           <div class="chips">
             <button type="button" class="chip ${state.dashFilter === 'terkirim' ? 'active' : ''}" data-dash-filter="terkirim">Terkirim</button>
             <button type="button" class="chip ${state.dashFilter === 'tunda' ? 'active' : ''}" data-dash-filter="tunda">Tunda</button>
@@ -271,7 +307,7 @@
           <div class="table-wrap">
             <table>
               <thead><tr><th>Tujuan</th><th>Plotting</th><th>Oleh</th><th>Jml</th><th>Tanggal &amp; Waktu</th></tr></thead>
-              <tbody>${monitorRows || '<tr><td colspan="5" class="sub-muted">Tidak ada data di filter ini.</td></tr>'}</tbody>
+              <tbody>${monitorRows || '<tr><td colspan="5" class="sub-muted">Tidak ada data yang cocok.</td></tr>'}</tbody>
             </table>
           </div>
         </div>
@@ -293,7 +329,7 @@
         const locked = p.status === 'dalam_pengiriman' || p.status === 'selesai' || list.length === 0;
         const selected = !locked && state.selectedPlotId === p.id;
         const info = p.status === 'dalam_pengiriman'
-          ? `Terkunci — sedang dibawa ${esc(teamText(p))}`
+          ? (p.is_mine ? 'Sedang kamu bawa — lanjutkan di tab Rute' : `Terkunci — dibawa ${esc(teamText(p))}`)
           : (p.status === 'selesai'
             ? 'Terkunci — sudah terkirim semua'
             : (p.status === 'belum_tuntas' ? `Sisa belum selesai (${hold} tunda) · bisa diambil` : 'Siap diambil'));
@@ -313,7 +349,7 @@
       return `
         <div class="card">
           <h2>Pilih Tim Pengantar, Kendaraan &amp; Plotting</h2>
-          <p class="sub-muted" style="margin-top:0;">Daftar nama diatur oleh Koordinator. Bisa memilih 1 sampai 3 pengantar dalam satu pengiriman.</p>
+          <p class="sub-muted" style="margin-top:0;">Pastikan pilih nama sendiri. Rute otomatis terkunci di HP yang mengambil — mengambil lebih dari 1 plotting wajib ACC Koordinator.</p>
           <div class="grid-2">
             <div>
               <label for="in-p1">Pengantar 1 (wajib)</label>
@@ -351,12 +387,25 @@
       const plots = state.data.plottings;
       if (!plots.length) return '<div class="card">Belum ada plotting.</div>';
 
-      const currentPlot = plots.find(p => p.id === state.activePlotId) || plots[0];
+      const myRunning = plots.find(p => p.is_mine);
+      let currentPlot = plots.find(p => p.id === state.activePlotId) || myRunning || plots[0];
+      if (currentPlot.status === 'dalam_pengiriman' && !currentPlot.is_mine) {
+        currentPlot = myRunning || plots.find(p => !(p.status === 'dalam_pengiriman' && !p.is_mine)) || currentPlot;
+      }
       state.activePlotId = currentPlot.id;
 
-      const chips = plots.map(p => `
-        <button type="button" class="chip ${p.id === currentPlot.id ? 'active' : ''}" data-open-plot="${p.id}">${esc(p.nama_rute)}</button>
-      `).join('');
+      const chips = plots.map(p => {
+        const blocked = p.status === 'dalam_pengiriman' && !p.is_mine;
+        return `<button type="button" class="chip ${p.id === currentPlot.id ? 'active' : ''}" data-open-plot="${p.id}" ${blocked ? 'disabled title="Sedang dibawa tim lain"' : ''}>${esc(p.nama_rute)}${blocked ? ' (Terkunci)' : ''}</button>`;
+      }).join('');
+
+      const blockedCurrent = currentPlot.status === 'dalam_pengiriman' && !currentPlot.is_mine;
+      if (blockedCurrent) {
+        return `
+          <div class="chips">${chips}</div>
+          <div class="alert alert-err">Rute <strong>${esc(currentPlot.nama_rute)}</strong> sedang dibawa oleh <strong>${esc(teamText(currentPlot))}</strong> dari HP lain dan tidak bisa diakses.</div>
+        `;
+      }
 
       const list = getPlotItems(currentPlot.id).slice().sort((a, b) => {
         const rank = { belum: 0, tunda: 1, terkirim: 2 };
@@ -365,7 +414,7 @@
       });
 
       const muatan = list.reduce((s, i) => s + Number(i.jumlah || 0), 0);
-      const isRunning = currentPlot.status === 'dalam_pengiriman';
+      const canControl = currentPlot.status === 'dalam_pengiriman' && currentPlot.is_mine;
       const activeTeam = teamText(currentPlot);
 
       const rows = list.map(i => {
@@ -381,7 +430,7 @@
         let actionHtml = '';
         if (Number(i.locked) === 1 || i.status === 'terkirim') {
           actionHtml = `<span class="badge b-ok">Terkunci</span>`;
-        } else if (isRunning) {
+        } else if (canControl) {
           actionHtml = `
             <button type="button" class="btn btn-ok btn-sm" data-mark="${i.id}:terkirim">Terkirim</button>
             <button type="button" class="btn btn-warn btn-sm" data-mark="${i.id}:tunda">Tunda</button>
@@ -409,11 +458,11 @@
 
       const banner = currentPlot.status === 'selesai'
         ? `<div class="alert alert-ok">Rute <strong>Selesai</strong> (100% Terkirim &amp; Terkunci).</div>`
-        : (!isRunning
+        : (!canControl
           ? `<div class="alert alert-warn">Untuk mulai mengisi atau melanjutkan rute ini, ambil dulu di tab <strong>Masuk</strong>.</div>`
           : '');
 
-      const finishBar = isRunning
+      const finishBar = canControl
         ? `<div class="finish-bar">
             <div>
               <strong>Sedang Dalam Pengiriman</strong>
@@ -457,23 +506,37 @@
       }
 
       const plotOptions = state.data.plottings.map(p => `<option value="${p.id}">${esc(p.nama_rute)}</option>`).join('');
-      const courierRows = state.data.couriers.map(c => `
-        <tr>
-          <td>${esc(c.nama)}</td>
-          <td><button type="button" class="btn btn-danger btn-sm" data-del-courier="${c.id}">Hapus</button></td>
-        </tr>
-      `).join('');
+      const courierRows = state.data.couriers.map(c => {
+        const isAcc = Number(c.allow_multi) === 1;
+        return `
+          <tr>
+            <td><strong>${esc(c.nama)}</strong></td>
+            <td>
+              <button type="button" class="btn btn-sm ${isAcc ? 'btn-ok' : 'btn-soft'}" data-toggle-multi="${c.id}:${isAcc ? 0 : 1}">
+                ${isAcc ? 'ACC Aktif (>1 Rute)' : 'Default (1 Rute)'}
+              </button>
+            </td>
+            <td><button type="button" class="btn btn-danger btn-sm" data-del-courier="${c.id}">Hapus</button></td>
+          </tr>
+        `;
+      }).join('');
 
       const runningPlots = state.data.plottings.filter(p => p.status === 'dalam_pengiriman');
       const runningRows = runningPlots.map(p => `
         <tr>
           <td>${esc(p.nama_rute)}</td>
-          <td>${esc(teamText(p))}</td>
+          <td>${esc(teamText(p))}<div class="sub-muted">Ambil: ${esc(p.waktu_ambil || '-')}</div></td>
           <td><button type="button" class="btn btn-warn btn-sm" data-release-plot="${p.id}">Lepas Paksa</button></td>
         </tr>
       `).join('');
 
-      const allItemRows = state.data.items.map(i => {
+      const qa = state.adminSearch.trim().toLowerCase();
+      const filteredAdminItems = state.data.items.filter(i => {
+        if (!qa) return true;
+        return (i.nama || '').toLowerCase().includes(qa) || (i.area || '').toLowerCase().includes(qa);
+      });
+
+      const allItemRows = filteredAdminItems.map(i => {
         const p = state.data.plottings.find(x => x.id === i.plotting_id) || {};
         if (state.editingItemId === i.id) {
           return `
@@ -535,11 +598,16 @@
         </div>
 
         <div class="card">
-          <h2>1. Import / Kelola Nama Pengantar</h2>
-          <p class="sub-muted" style="margin-top:0;">Tulis 1 nama per baris (atau pisahkan koma) untuk masuk ke dropdown halaman Masuk.</p>
+          <h2>1. Import / Kelola Nama Pengantar &amp; ACC Multi-Rute</h2>
+          <p class="sub-muted" style="margin-top:0;">Matikan kembali tombol <strong>ACC Aktif</strong> setelah pengantar selesai membawa lebih dari 1 plotting.</p>
           <textarea id="in-couriers-text" placeholder="Andi&#10;Budi&#10;Rina&#10;Sari"></textarea>
           <button type="button" class="btn btn-primary btn-sm" style="margin:8px 0 10px;" id="btn-import-couriers">Import Pengantar</button>
-          <div class="table-wrap"><table><tbody>${courierRows || '<tr><td colspan="2" class="sub-muted">Belum ada pengantar.</td></tr>'}</tbody></table></div>
+          <div class="table-wrap">
+            <table>
+              <thead><tr><th>Nama</th><th>Izin Rute</th><th>Aksi</th></tr></thead>
+              <tbody>${courierRows || '<tr><td colspan="3" class="sub-muted">Belum ada pengantar.</td></tr>'}</tbody>
+            </table>
+          </div>
         </div>
 
         <div class="card">
@@ -570,11 +638,14 @@
         </div>
 
         <div class="card">
-          <h2>4. Edit / Hapus / Buka Kunci Tujuan</h2>
+          <div class="row" style="margin-bottom:8px;">
+            <h2 style="margin:0;">4. Edit / Hapus / Buka Kunci Tujuan</h2>
+            <input id="admin-search" type="search" placeholder="Cari tujuan..." value="${esc(state.adminSearch)}" style="max-width:200px;padding:7px 10px;font-size:13px;">
+          </div>
           <div class="table-wrap">
             <table>
               <thead><tr><th>Tujuan</th><th>Jml</th><th>Status</th><th>Aksi</th></tr></thead>
-              <tbody>${allItemRows || '<tr><td colspan="4" class="sub-muted">Belum ada tujuan.</td></tr>'}</tbody>
+              <tbody>${allItemRows || '<tr><td colspan="4" class="sub-muted">Tidak ada tujuan yang cocok.</td></tr>'}</tbody>
             </table>
           </div>
         </div>
@@ -582,6 +653,7 @@
         ${runningPlots.length ? `
         <div class="card">
           <h2>5. Lepas Paksa Rute Darurat</h2>
+          <p class="sub-muted" style="margin-top:0;">Gunakan jika HP pengantar mati/ganti browser agar rute bisa dilanjutkan dari HP lain.</p>
           <div class="table-wrap"><table><tbody>${runningRows}</tbody></table></div>
         </div>` : ''}
 
@@ -633,6 +705,16 @@
       else root.innerHTML = renderAdmin();
 
       // Dashboard
+      const dashSearch = document.getElementById('dash-search');
+      if (dashSearch) {
+        dashSearch.addEventListener('input', () => {
+          state.dashSearch = dashSearch.value;
+          const pos = dashSearch.selectionStart;
+          render();
+          const el = document.getElementById('dash-search');
+          if (el) { el.focus(); el.setSelectionRange(pos, pos); }
+        });
+      }
       root.querySelectorAll('[data-jump-plot]').forEach(el => {
         el.addEventListener('click', () => {
           state.activePlotId = Number(el.dataset.jumpPlot);
@@ -663,7 +745,8 @@
               petugas_1: state.session.p1,
               petugas_2: state.session.p2,
               petugas_3: state.session.p3,
-              kendaraan: state.session.kendaraan
+              kendaraan: state.session.kendaraan,
+              device_token: DEVICE_TOKEN
             });
             state.activePlotId = state.selectedPlotId;
             localStorage.setItem('kalender_active_plot', String(state.selectedPlotId));
@@ -698,8 +781,7 @@
               item_id: Number(idStr),
               status,
               catatan: note,
-              team_label: teamText(state.session),
-              kendaraan: state.session.kendaraan
+              device_token: DEVICE_TOKEN
             });
             toast(status === 'terkirim' ? 'Tercatat & dikunci!' : 'Ditandai Tunda.');
             await apiGet();
@@ -709,9 +791,17 @@
       const btnFinish = document.getElementById('btn-finish-route');
       if (btnFinish) {
         btnFinish.addEventListener('click', async () => {
-          if (!confirm('Akhiri sesi pengiriman rute ini?')) return;
+          const p = state.data.plottings.find(x => x.id === state.activePlotId);
+          const list = getPlotItems(state.activePlotId);
+          const ok = list.filter(i => i.status === 'terkirim').length;
+          const hold = list.filter(i => i.status === 'tunda').length;
+          const belum = list.filter(i => i.status === 'belum').length;
+          if (!confirm(`Akhiri ${p ? p.nama_rute : 'rute ini'}?\n(${ok} Terkirim, ${hold} Tunda, ${belum} Belum)`)) return;
           try {
-            const res = await apiPost('finish-route', { plotting_id: state.activePlotId });
+            const res = await apiPost('finish-route', {
+              plotting_id: state.activePlotId,
+              device_token: DEVICE_TOKEN
+            });
             await apiGet();
             const msg = res.status === 'selesai'
               ? `Semua tujuan (${res.ok_cnt}/${res.total_cnt}) sudah terkirim & rute dikunci.`
@@ -722,6 +812,16 @@
       }
 
       // Admin
+      const adminSearch = document.getElementById('admin-search');
+      if (adminSearch) {
+        adminSearch.addEventListener('input', () => {
+          state.adminSearch = adminSearch.value;
+          const pos = adminSearch.selectionStart;
+          render();
+          const el = document.getElementById('admin-search');
+          if (el) { el.focus(); el.setSelectionRange(pos, pos); }
+        });
+      }
       const btnBackDash = document.getElementById('btn-back-dash');
       if (btnBackDash) btnBackDash.addEventListener('click', () => switchTab('dashboard'));
       const btnVerify = document.getElementById('btn-verify-pin');
@@ -752,6 +852,16 @@
           } catch (e) { toast(e.message); }
         });
       }
+      root.querySelectorAll('[data-toggle-multi]').forEach(el => {
+        el.addEventListener('click', async () => {
+          const [idStr, allowStr] = el.dataset.toggleMulti.split(':');
+          try {
+            await apiPost('admin/toggle-multi', { pin: state.adminPin, id: Number(idStr), allow_multi: Number(allowStr) });
+            toast(Number(allowStr) === 1 ? 'ACC Multi-Rute diaktifkan.' : 'Dikembalikan ke batas 1 rute.');
+            await apiGet();
+          } catch (e) { toast(e.message); }
+        });
+      });
       root.querySelectorAll('[data-del-courier]').forEach(el => {
         el.addEventListener('click', async () => {
           if (!confirm('Hapus nama pengantar ini?')) return;
@@ -857,7 +967,7 @@
       });
       root.querySelectorAll('[data-release-plot]').forEach(el => {
         el.addEventListener('click', async () => {
-          if (!confirm('Lepas paksa rute ini agar bisa diambil tim lain?')) return;
+          if (!confirm('Lepas paksa rute ini agar bisa diambil dari HP lain?')) return;
           try {
             await apiPost('admin/force-release', { pin: state.adminPin, plotting_id: Number(el.dataset.releasePlot) });
             await apiGet();
