@@ -6,25 +6,13 @@
   <title>Checklist Antar Kalender</title>
   <style>
     :root {
-      --bg: #f6f7f9;
-      --card: #ffffff;
-      --soft: #eef1f5;
-      --text: #18202c;
-      --muted: #5f6b7a;
-      --border: #dfe4ec;
-      --primary: #1a66ff;
-      --primary-soft: #e6efff;
-      --ok: #0e7a48;
-      --ok-soft: #e6f7ee;
-      --warn: #b45309;
-      --warn-soft: #fef3c7;
-      --danger: #c62828;
-      --danger-soft: #fdecec;
-      --radius: 14px;
+      --bg: #f6f7f9; --card: #ffffff; --soft: #eef1f5; --text: #18202c; --muted: #5f6b7a;
+      --border: #dfe4ec; --primary: #1a66ff; --primary-soft: #e6efff; --ok: #0e7a48; --ok-soft: #e6f7ee;
+      --warn: #b45309; --warn-soft: #fef3c7; --danger: #c62828; --danger-soft: #fdecec; --radius: 14px;
     }
     *, *::before, *::after { box-sizing: border-box; }
     body { margin: 0; font-family: system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif; background: var(--bg); color: var(--text); line-height: 1.45; }
-    .app { max-width: 760px; margin: 0 auto; padding: 14px 14px 56px; }
+    .app { max-width: 780px; margin: 0 auto; padding: 14px 14px 60px; }
     .header { display: flex; justify-content: space-between; align-items: center; gap: 10px; flex-wrap: wrap; margin-bottom: 12px; }
     .brand { font-size: 18px; font-weight: 700; margin: 0; }
     .sub-muted { font-size: 12px; color: var(--muted); }
@@ -35,15 +23,14 @@
     .link-mini { border: none; background: transparent; color: var(--muted); font-size: 12px; font-weight: 600; cursor: pointer; text-decoration: underline; padding: 4px 6px; }
     .card { background: var(--card); border: 1px solid var(--border); border-radius: var(--radius); padding: 14px; margin-bottom: 12px; }
     .card h2 { font-size: 15px; margin: 0 0 10px; }
-    .grid-2 { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 10px; }
+    .grid-2 { display: grid; grid-template-columns: repeat(auto-fit, minmax(175px, 1fr)); gap: 10px; }
     .kpi-grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; margin-bottom: 12px; }
     .kpi { background: var(--card); border: 1px solid var(--border); border-radius: 12px; padding: 10px 12px; }
     .kpi .lbl { font-size: 12px; color: var(--muted); }
     .kpi .val { font-size: 20px; font-weight: 700; font-variant-numeric: tabular-nums; }
     label { display: block; font-size: 12px; font-weight: 600; color: var(--muted); margin-bottom: 4px; }
     input, select, textarea { width: 100%; padding: 10px 11px; font-size: 14px; border: 1px solid var(--border); border-radius: 10px; background: var(--card); color: var(--text); font-family: inherit; }
-    textarea { min-height: 110px; resize: vertical; }
-    .inline-add { display: flex; gap: 6px; margin-top: 6px; }
+    textarea { min-height: 96px; resize: vertical; }
     .btn { border: none; border-radius: 10px; padding: 10px 14px; font-size: 13px; font-weight: 600; cursor: pointer; display: inline-flex; align-items: center; justify-content: center; gap: 6px; text-decoration: none; white-space: nowrap; }
     .btn:disabled { opacity: 0.55; cursor: not-allowed; }
     .btn-primary { background: var(--primary); color: #ffffff; }
@@ -51,7 +38,7 @@
     .btn-warn { background: var(--warn-soft); color: var(--warn); }
     .btn-soft { background: var(--soft); color: var(--text); }
     .btn-danger { background: var(--danger-soft); color: var(--danger); }
-    .btn-sm { padding: 7px 10px; font-size: 12px; border-radius: 8px; }
+    .btn-sm { padding: 6px 9px; font-size: 12px; border-radius: 8px; }
     .row { display: flex; justify-content: space-between; align-items: center; gap: 8px; flex-wrap: wrap; }
     .btn-row { display: flex; gap: 6px; flex-wrap: wrap; align-items: center; }
     .badge { font-size: 11px; font-weight: 700; padding: 3px 8px; border-radius: 999px; white-space: nowrap; }
@@ -59,7 +46,7 @@
     .b-blue { background: var(--primary-soft); color: var(--primary); }
     .b-ok { background: var(--ok-soft); color: var(--ok); }
     .b-warn { background: var(--warn-soft); color: var(--warn); }
-    .pick-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 8px; margin-top: 8px; }
+    .pick-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); gap: 8px; margin-top: 8px; }
     .pick-card { border: 1.5px solid var(--border); border-radius: 12px; padding: 11px; background: var(--card); text-align: left; cursor: pointer; display: flex; flex-direction: column; gap: 4px; }
     .pick-card.selected { border-color: var(--primary); background: var(--primary-soft); }
     .pick-card.locked { opacity: 0.6; cursor: not-allowed; }
@@ -85,12 +72,11 @@
     .toast { position: fixed; bottom: 16px; left: 50%; transform: translateX(-50%); background: #18202c; color: #ffffff; padding: 10px 16px; border-radius: 999px; font-size: 13px; font-weight: 600; z-index: 60; display: none; }
     .modal-backdrop { position: fixed; inset: 0; background: rgba(15, 23, 42, 0.45); display: none; align-items: center; justify-content: center; padding: 16px; z-index: 70; }
     .modal-backdrop.open { display: flex; }
-    .modal-box { background: var(--card); border-radius: 16px; padding: 22px; max-width: 380px; width: 100%; text-align: center; box-shadow: 0 20px 40px rgba(0, 0, 0, 0.18); }
+    .modal-box { background: var(--card); border-radius: 16px; padding: 22px; max-width: 390px; width: 100%; text-align: center; box-shadow: 0 20px 40px rgba(0, 0, 0, 0.18); }
     .modal-box h3 { margin: 0 0 8px; font-size: 18px; color: var(--ok); }
     .modal-box p { margin: 0 0 16px; font-size: 14px; color: var(--text); }
-    @media (max-width: 520px) {
-      .kpi-grid { grid-template-columns: repeat(2, 1fr); }
-    }
+    .finish-bar { background: var(--primary-soft); border: 1px solid #c6dcff; border-radius: 12px; padding: 12px; margin-top: 12px; display: flex; justify-content: space-between; align-items: center; gap: 10px; flex-wrap: wrap; }
+    @media (max-width: 520px) { .kpi-grid { grid-template-columns: repeat(2, 1fr); } }
   </style>
 </head>
 <body>
@@ -101,7 +87,7 @@
         <div class="sub-muted" id="sync-label">Memuat data...</div>
       </div>
       <div class="btn-row">
-        <span class="user-pill" id="user-pill">Belum pilih</span>
+        <span class="user-pill" id="user-pill">Belum pilih tim</span>
         <button class="btn btn-soft btn-sm" type="button" id="btn-refresh">Refresh</button>
         <button class="link-mini" type="button" id="btn-open-admin">Koordinator</button>
       </div>
@@ -122,7 +108,7 @@
     <div class="modal-box">
       <h3 id="thanks-title">Terima kasih!</h3>
       <p id="thanks-msg"></p>
-      <button type="button" class="btn btn-ok" id="btn-thanks-ok">OK</button>
+      <button type="button" class="btn btn-ok" id="btn-thanks-ok">Ke Dashboard</button>
     </div>
   </div>
 
@@ -131,12 +117,12 @@
       tab: 'dashboard',
       dashFilter: 'terkirim',
       data: { settings: { tarif_motor: 20000, tarif_mobil: 50000, tarif_ikut: 0 }, couriers: [], plottings: [], items: [] },
-      user: JSON.parse(localStorage.getItem('kalender_user') || '{"nama":"","kendaraan":"Motor"}'),
+      session: JSON.parse(localStorage.getItem('kalender_session') || '{"p1":"","p2":"","p3":"","kendaraan":"Motor"}'),
       selectedPlotId: null,
       activePlotId: Number(localStorage.getItem('kalender_active_plot') || '0') || null,
       adminPin: sessionStorage.getItem('kalender_admin_pin') || '',
       adminUnlocked: false,
-      thanksGoDashboard: false
+      editingItemId: null
     };
 
     function esc(s) {
@@ -145,6 +131,7 @@
         .replace(/"/g, '&quot;').replace(/'/g, '&#39;');
     }
     function rupiah(n) { return 'Rp' + Number(n || 0).toLocaleString('id-ID'); }
+    function teamText(s) { return [s.p1 || s.petugas, s.p2 || s.petugas_2, s.p3 || s.petugas_3].filter(Boolean).join(', '); }
 
     function toast(msg) {
       const el = document.getElementById('toast');
@@ -154,17 +141,16 @@
       toast._t = setTimeout(() => { el.style.display = 'none'; }, 2800);
     }
 
-    function showThanksModal(nama, message, goDashboard = false) {
-      document.getElementById('thanks-title').textContent = `Terima kasih, ${nama}!`;
-      document.getElementById('thanks-msg').textContent = message;
-      state.thanksGoDashboard = goDashboard;
+    function showThanksModal(teamName, msg) {
+      document.getElementById('thanks-title').textContent = `Terima kasih, ${teamName}!`;
+      document.getElementById('thanks-msg').textContent = msg;
       document.getElementById('thanks-modal').classList.add('open');
     }
 
-    function saveUser() {
-      localStorage.setItem('kalender_user', JSON.stringify(state.user));
-      const pill = document.getElementById('user-pill');
-      pill.textContent = state.user.nama ? `${state.user.nama} · ${state.user.kendaraan}` : 'Belum pilih';
+    function saveSession() {
+      localStorage.setItem('kalender_session', JSON.stringify(state.session));
+      const t = teamText(state.session);
+      document.getElementById('user-pill').textContent = t ? `${t} · ${state.session.kendaraan}` : 'Belum pilih tim';
     }
 
     async function apiGet() {
@@ -197,6 +183,7 @@
 
     function plotBadge(status) {
       if (status === 'dalam_pengiriman') return '<span class="badge b-blue">Dalam Pengiriman</span>';
+      if (status === 'belum_tuntas') return '<span class="badge b-warn">Belum Tuntas</span>';
       if (status === 'selesai') return '<span class="badge b-ok">Selesai</span>';
       return '<span class="badge b-gray">Tersedia</span>';
     }
@@ -220,38 +207,36 @@
 
       const plotCards = state.data.plottings.map(p => {
         const list = getPlotItems(p.id);
-        const total = list.length;
         const done = list.filter(i => i.status === 'terkirim').length;
         const hold = list.filter(i => i.status === 'tunda').length;
-        const pPct = total ? Math.round((done / total) * 100) : 0;
-        const statusInfo = p.status === 'selesai'
-          ? 'Terkunci (100% Terkirim)'
-          : (p.petugas ? `${esc(p.petugas)} (${esc(p.kendaraan)})` : 'Siap diambil');
+        const pPct = list.length ? Math.round((done / list.length) * 100) : 0;
+        const t = teamText(p);
+        const sub = p.status === 'dalam_pengiriman'
+          ? `Sedang dibawa: ${esc(t)} (${esc(p.kendaraan)})`
+          : (p.status === 'selesai'
+            ? `Tuntas oleh: ${esc(t)}`
+            : (p.status === 'belum_tuntas' ? 'Terbuka — bisa dilanjutkan tim lain' : 'Siap diambil'));
         return `
           <button type="button" class="pick-card" data-jump-plot="${p.id}">
             <div class="row" style="width:100%;">
               <strong>${esc(p.nama_rute)}</strong>
               ${plotBadge(p.status)}
             </div>
-            <div class="sub-muted">${esc(p.area || '-')} · ${done}/${total} terkirim${hold ? ` · ${hold} tunda` : ''}</div>
+            <div class="sub-muted">${esc(p.area || '-')} · ${done}/${list.length} terkirim${hold ? ` · ${hold} tunda` : ''}</div>
             <div class="meter ${p.status === 'selesai' ? 'ok' : ''}" style="width:100%;"><div style="width:${pPct}%;"></div></div>
-            <div class="sub-muted">${statusInfo}</div>
+            <div class="sub-muted">${sub}</div>
           </button>
         `;
       }).join('');
 
-      let filtered = [];
-      if (state.dashFilter === 'terkirim') filtered = items.filter(i => i.status === 'terkirim');
-      else if (state.dashFilter === 'tunda') filtered = items.filter(i => i.status === 'tunda');
-      else filtered = items.filter(i => i.status === 'belum');
-
+      const filtered = items.filter(i => i.status === state.dashFilter);
       const monitorRows = filtered.map(i => {
         const p = plotMap[i.plotting_id] || {};
         return `
           <tr>
             <td><strong>${esc(i.nama)}</strong><div class="sub-muted">${esc(i.jenis)} · ${esc(i.area || '-')}</div></td>
             <td>${esc(p.nama_rute || '-')}</td>
-            <td>${esc(i.petugas_nama || p.petugas || '-')}</td>
+            <td>${esc(i.petugas_nama || '-')}</td>
             <td>${i.jumlah}</td>
             <td>
               <div>${esc(i.waktu_update || '-')}</div>
@@ -293,29 +278,33 @@
       `;
     }
 
-    function renderMasuk() {
-      const courierOpts = state.data.couriers.map(c =>
-        `<option value="${esc(c.nama)}" ${state.user.nama === c.nama ? 'selected' : ''}>${esc(c.nama)}</option>`
+    function courierOptions(selectedVal) {
+      return state.data.couriers.map(c =>
+        `<option value="${esc(c.nama)}" ${selectedVal === c.nama ? 'selected' : ''}>${esc(c.nama)}</option>`
       ).join('');
+    }
 
+    function renderMasuk() {
       const cards = state.data.plottings.map(p => {
         const list = getPlotItems(p.id);
         const qty = list.reduce((s, i) => s + Number(i.jumlah || 0), 0);
-        const doneCnt = list.filter(i => i.status === 'terkirim').length;
-        const holdCnt = list.filter(i => i.status === 'tunda').length;
-        const disabled = p.status === 'selesai' || list.length === 0;
-        const selected = !disabled && state.selectedPlotId === p.id;
-        const info = p.status === 'selesai'
-          ? 'Terkunci — sudah terkirim semua'
-          : (holdCnt > 0 ? `${holdCnt} tertunda · bisa dilanjutkan siapa saja` : (p.petugas ? `Dibawa ${esc(p.petugas)} · bisa dilanjutkan` : 'Siap diambil'));
+        const done = list.filter(i => i.status === 'terkirim').length;
+        const hold = list.filter(i => i.status === 'tunda').length;
+        const locked = p.status === 'dalam_pengiriman' || p.status === 'selesai' || list.length === 0;
+        const selected = !locked && state.selectedPlotId === p.id;
+        const info = p.status === 'dalam_pengiriman'
+          ? `Terkunci — sedang dibawa ${esc(teamText(p))}`
+          : (p.status === 'selesai'
+            ? 'Terkunci — sudah terkirim semua'
+            : (p.status === 'belum_tuntas' ? `Sisa belum selesai (${hold} tunda) · bisa diambil` : 'Siap diambil'));
 
         return `
-          <button type="button" class="pick-card ${selected ? 'selected' : ''} ${disabled ? 'locked' : ''}" data-pick-plot="${p.id}" ${disabled ? 'disabled' : ''}>
+          <button type="button" class="pick-card ${selected ? 'selected' : ''} ${locked ? 'locked' : ''}" data-pick-plot="${p.id}" ${locked ? 'disabled' : ''}>
             <div class="row" style="width:100%;">
               <strong>${esc(p.nama_rute)}</strong>
               ${plotBadge(p.status)}
             </div>
-            <div class="sub-muted">${esc(p.area || '-')} · ${doneCnt}/${list.length} terkirim · ${qty} kalender</div>
+            <div class="sub-muted">${esc(p.area || '-')} · ${done}/${list.length} terkirim · ${qty} kalender</div>
             <div class="sub-muted">${info}</div>
           </button>
         `;
@@ -323,36 +312,36 @@
 
       return `
         <div class="card">
-          <h2>Pilih Nama, Kendaraan &amp; Plotting</h2>
+          <h2>Pilih Tim Pengantar, Kendaraan &amp; Plotting</h2>
+          <p class="sub-muted" style="margin-top:0;">Daftar nama diatur oleh Koordinator. Bisa memilih 1 sampai 3 pengantar dalam satu pengiriman.</p>
           <div class="grid-2">
             <div>
-              <label for="in-nama">Nama Pengantar</label>
-              <select id="in-nama">
-                <option value="">-- Pilih nama --</option>
-                ${courierOpts}
-              </select>
-              <div class="inline-add">
-                <input id="in-new-courier" type="text" placeholder="Nama baru...">
-                <button type="button" class="btn btn-soft btn-sm" id="btn-add-courier">+ Tambah</button>
-              </div>
+              <label for="in-p1">Pengantar 1 (wajib)</label>
+              <select id="in-p1"><option value="">-- Pilih nama --</option>${courierOptions(state.session.p1)}</select>
             </div>
             <div>
-              <label for="in-kendaraan">Kendaraan</label>
-              <select id="in-kendaraan">
-                <option value="Motor" ${state.user.kendaraan === 'Motor' ? 'selected' : ''}>Motor</option>
-                <option value="Mobil" ${state.user.kendaraan === 'Mobil' ? 'selected' : ''}>Mobil</option>
-                <option value="Ikut / Bonceng" ${state.user.kendaraan === 'Ikut / Bonceng' ? 'selected' : ''}>Ikut / Bonceng</option>
+              <label for="in-p2">Pengantar 2 (opsional)</label>
+              <select id="in-p2"><option value="">-- Tidak ada --</option>${courierOptions(state.session.p2)}</select>
+            </div>
+            <div>
+              <label for="in-p3">Pengantar 3 (opsional)</label>
+              <select id="in-p3"><option value="">-- Tidak ada --</option>${courierOptions(state.session.p3)}</select>
+            </div>
+            <div>
+              <label for="in-kend">Kendaraan</label>
+              <select id="in-kend">
+                <option value="Motor" ${state.session.kendaraan === 'Motor' ? 'selected' : ''}>Motor</option>
+                <option value="Mobil" ${state.session.kendaraan === 'Mobil' ? 'selected' : ''}>Mobil</option>
+                <option value="Ikut / Bonceng" ${state.session.kendaraan === 'Ikut / Bonceng' ? 'selected' : ''}>Ikut / Bonceng</option>
               </select>
             </div>
           </div>
-
           <div style="margin-top:14px;">
-            <label>Pilih Plotting (plotting yang belum tuntas tetap bisa dilanjutkan)</label>
+            <label>Pilih Plotting (yang sedang Dalam Pengiriman / Selesai tidak bisa diklik)</label>
             <div class="pick-grid">${cards || '<div class="sub-muted">Belum ada plotting.</div>'}</div>
           </div>
-
           <div class="btn-row" style="margin-top:12px;">
-            <button type="button" class="btn btn-primary" id="btn-claim" ${!state.user.nama || !state.selectedPlotId ? 'disabled' : ''}>Ambil Rute &amp; Mulai</button>
+            <button type="button" class="btn btn-primary" id="btn-claim" ${!state.session.p1 || !state.selectedPlotId ? 'disabled' : ''}>Ambil Rute &amp; Mulai</button>
           </div>
         </div>
       `;
@@ -362,13 +351,11 @@
       const plots = state.data.plottings;
       if (!plots.length) return '<div class="card">Belum ada plotting.</div>';
 
-      let currentPlot = plots.find(p => p.id === state.activePlotId) || plots[0];
+      const currentPlot = plots.find(p => p.id === state.activePlotId) || plots[0];
       state.activePlotId = currentPlot.id;
 
       const chips = plots.map(p => `
-        <button type="button" class="chip ${p.id === currentPlot.id ? 'active' : ''}" data-open-plot="${p.id}">
-          ${esc(p.nama_rute)}
-        </button>
+        <button type="button" class="chip ${p.id === currentPlot.id ? 'active' : ''}" data-open-plot="${p.id}">${esc(p.nama_rute)}</button>
       `).join('');
 
       const list = getPlotItems(currentPlot.id).slice().sort((a, b) => {
@@ -378,7 +365,8 @@
       });
 
       const muatan = list.reduce((s, i) => s + Number(i.jumlah || 0), 0);
-      const sisaQty = list.filter(i => i.status !== 'terkirim').reduce((s, i) => s + Number(i.jumlah || 0), 0);
+      const isRunning = currentPlot.status === 'dalam_pengiriman';
+      const activeTeam = teamText(currentPlot);
 
       const rows = list.map(i => {
         const cls = i.status === 'terkirim' ? 'done' : (i.status === 'tunda' ? 'hold' : '');
@@ -393,9 +381,7 @@
         let actionHtml = '';
         if (Number(i.locked) === 1 || i.status === 'terkirim') {
           actionHtml = `<span class="badge b-ok">Terkunci</span>`;
-        } else if (!state.user.nama) {
-          actionHtml = `<span class="badge b-gray">Pilih nama dulu</span>`;
-        } else {
+        } else if (isRunning) {
           actionHtml = `
             <button type="button" class="btn btn-ok btn-sm" data-mark="${i.id}:terkirim">Terkirim</button>
             <button type="button" class="btn btn-warn btn-sm" data-mark="${i.id}:tunda">Tunda</button>
@@ -421,11 +407,21 @@
         `;
       }).join('');
 
-      const infoAlert = currentPlot.status === 'selesai'
-        ? `<div class="alert alert-ok">Semua titik di <strong>${esc(currentPlot.nama_rute)}</strong> sudah <strong>Terkirim &amp; Terkunci</strong>.</div>`
-        : (!state.user.nama
-          ? `<div class="alert alert-warn">Pilih nama pengantar dulu di tab <strong>Masuk</strong> untuk mencentang status.</div>`
-          : (sisaQty > 0 ? `<div class="alert alert-warn">Sisa kalender belum terkirim di rute ini: <strong>${sisaQty} kalender</strong>. Titik Tunda tetap bisa dilanjutkan pengantar lain.</div>` : ''));
+      const banner = currentPlot.status === 'selesai'
+        ? `<div class="alert alert-ok">Rute <strong>Selesai</strong> (100% Terkirim &amp; Terkunci).</div>`
+        : (!isRunning
+          ? `<div class="alert alert-warn">Untuk mulai mengisi atau melanjutkan rute ini, ambil dulu di tab <strong>Masuk</strong>.</div>`
+          : '');
+
+      const finishBar = isRunning
+        ? `<div class="finish-bar">
+            <div>
+              <strong>Sedang Dalam Pengiriman</strong>
+              <div class="sub-muted">Tim: ${esc(activeTeam)} (${esc(currentPlot.kendaraan)}). Tekan tombol di kanan jika sudah selesai jalan.</div>
+            </div>
+            <button type="button" class="btn btn-primary" id="btn-finish-route">Akhiri Pengiriman</button>
+          </div>`
+        : '';
 
       return `
         <div class="chips">${chips}</div>
@@ -438,8 +434,9 @@
             ${plotBadge(currentPlot.status)}
           </div>
         </div>
-        ${infoAlert}
+        ${banner}
         ${rows || '<div class="card sub-muted">Belum ada tujuan di rute ini.</div>'}
+        ${finishBar}
       `;
     }
 
@@ -449,10 +446,7 @@
           <div class="card">
             <h2>Akses Koordinator</h2>
             <div class="grid-2">
-              <div>
-                <label for="in-pin">PIN Koordinator</label>
-                <input id="in-pin" type="password" placeholder="Masukkan PIN" value="${esc(state.adminPin)}">
-              </div>
+              <div><label for="in-pin">PIN Koordinator</label><input id="in-pin" type="password" placeholder="Masukkan PIN" value="${esc(state.adminPin)}"></div>
             </div>
             <div class="btn-row" style="margin-top:10px;">
               <button type="button" class="btn btn-primary btn-sm" id="btn-verify-pin">Buka</button>
@@ -463,21 +457,65 @@
       }
 
       const plotOptions = state.data.plottings.map(p => `<option value="${p.id}">${esc(p.nama_rute)}</option>`).join('');
-      const lockedItems = state.data.items.filter(i => Number(i.locked) === 1);
-      const lockedRows = lockedItems.map(i => `
+      const courierRows = state.data.couriers.map(c => `
         <tr>
-          <td>${esc(i.nama)}</td>
-          <td>${esc(i.petugas_nama || '-')}</td>
-          <td>${esc(i.waktu_update || '-')}</td>
-          <td><button type="button" class="btn btn-danger btn-sm" data-unlock-id="${i.id}">Buka</button></td>
+          <td>${esc(c.nama)}</td>
+          <td><button type="button" class="btn btn-danger btn-sm" data-del-courier="${c.id}">Hapus</button></td>
         </tr>
       `).join('');
 
-      const activePlotsWithDriver = state.data.plottings.filter(p => p.petugas);
-      const totalTransport = activePlotsWithDriver.reduce((s, p) => s + Number(p.tarif_snapshot || 0), 0);
-      const transportRows = activePlotsWithDriver.map(p => `
+      const runningPlots = state.data.plottings.filter(p => p.status === 'dalam_pengiriman');
+      const runningRows = runningPlots.map(p => `
         <tr>
-          <td>${esc(p.petugas)}</td>
+          <td>${esc(p.nama_rute)}</td>
+          <td>${esc(teamText(p))}</td>
+          <td><button type="button" class="btn btn-warn btn-sm" data-release-plot="${p.id}">Lepas Paksa</button></td>
+        </tr>
+      `).join('');
+
+      const allItemRows = state.data.items.map(i => {
+        const p = state.data.plottings.find(x => x.id === i.plotting_id) || {};
+        if (state.editingItemId === i.id) {
+          return `
+            <tr>
+              <td colspan="4">
+                <div class="grid-2" style="margin-bottom:6px;">
+                  <input id="ed-nama" value="${esc(i.nama)}" placeholder="Nama">
+                  <select id="ed-jenis"><option value="Rumah" ${i.jenis === 'Rumah' ? 'selected' : ''}>Rumah</option><option value="Lembaga" ${i.jenis === 'Lembaga' ? 'selected' : ''}>Lembaga</option></select>
+                  <input id="ed-area" value="${esc(i.area || '')}" placeholder="Area">
+                  <input id="ed-wa" value="${esc(i.no_wa || '')}" placeholder="No WA">
+                  <input id="ed-qty" type="number" min="1" value="${i.jumlah}" placeholder="Jumlah">
+                  <input id="ed-urut" type="number" min="1" value="${i.urutan}" placeholder="Urut">
+                </div>
+                <div class="btn-row">
+                  <button type="button" class="btn btn-ok btn-sm" data-save-item="${i.id}">Simpan</button>
+                  <button type="button" class="btn btn-soft btn-sm" id="btn-cancel-edit">Batal</button>
+                </div>
+              </td>
+            </tr>
+          `;
+        }
+        return `
+          <tr>
+            <td><strong>${esc(i.nama)}</strong><div class="sub-muted">${esc(p.nama_rute || '-')} · ${esc(i.jenis)} · Urut ${i.urutan}</div></td>
+            <td>${i.jumlah}</td>
+            <td>${itemStatusBadge(i.status)}</td>
+            <td>
+              <div class="btn-row">
+                <button type="button" class="btn btn-soft btn-sm" data-edit-item="${i.id}">Edit</button>
+                ${Number(i.locked) === 1 ? `<button type="button" class="btn btn-warn btn-sm" data-unlock-id="${i.id}">Buka</button>` : ''}
+                <button type="button" class="btn btn-danger btn-sm" data-del-item="${i.id}">Hapus</button>
+              </div>
+            </td>
+          </tr>
+        `;
+      }).join('');
+
+      const activePlots = state.data.plottings.filter(p => p.petugas);
+      const totalTransport = activePlots.reduce((s, p) => s + Number(p.tarif_snapshot || 0), 0);
+      const transportRows = activePlots.map(p => `
+        <tr>
+          <td>${esc(teamText(p))}</td>
           <td>${esc(p.kendaraan)}</td>
           <td>${esc(p.nama_rute)}</td>
           <td>${rupiah(p.tarif_snapshot)}</td>
@@ -497,18 +535,26 @@
         </div>
 
         <div class="card">
-          <h2>Import CSV / Paste Excel &amp; Google Sheets</h2>
-          <p class="sub-muted" style="margin-top:0;">Urutan kolom: <strong>Plotting, Jenis, Nama Tujuan, Area, No WA, Jumlah</strong> (bisa copy-paste langsung dari Google Sheets/Excel atau upload file .csv).</p>
-          <input type="file" id="in-csv-file" accept=".csv,.txt" style="margin-bottom:8px;">
-          <textarea id="in-csv-text" placeholder="Plotting 4,Rumah,Rumah Bpk. Joko,RT 03,0812345678,2&#10;Plotting 4,Lembaga,MI Al-Hidayah,RT 04,,4"></textarea>
-          <button type="button" class="btn btn-primary btn-sm" style="margin-top:8px;" id="btn-import-csv">Import Data</button>
+          <h2>1. Import / Kelola Nama Pengantar</h2>
+          <p class="sub-muted" style="margin-top:0;">Tulis 1 nama per baris (atau pisahkan koma) untuk masuk ke dropdown halaman Masuk.</p>
+          <textarea id="in-couriers-text" placeholder="Andi&#10;Budi&#10;Rina&#10;Sari"></textarea>
+          <button type="button" class="btn btn-primary btn-sm" style="margin:8px 0 10px;" id="btn-import-couriers">Import Pengantar</button>
+          <div class="table-wrap"><table><tbody>${courierRows || '<tr><td colspan="2" class="sub-muted">Belum ada pengantar.</td></tr>'}</tbody></table></div>
         </div>
 
         <div class="card">
-          <h2>Tambah Plotting / Tujuan Manual</h2>
-          <div class="grid-2" style="margin-bottom:10px;">
-            <div><label for="new-plot-name">Nama Plotting Baru</label><input id="new-plot-name" placeholder="Plotting 4"></div>
-            <div><label for="new-plot-area">Area</label><input id="new-plot-area" placeholder="Dusun Barat"></div>
+          <h2>2. Import CSV / Paste Excel &amp; Google Sheets</h2>
+          <p class="sub-muted" style="margin-top:0;">Kolom: <strong>Plotting, Jenis, Nama Tujuan, Area, No WA, Jumlah</strong></p>
+          <input type="file" id="in-csv-file" accept=".csv,.txt" style="margin-bottom:8px;">
+          <textarea id="in-csv-text" placeholder="Plotting 1,Rumah,Rumah Bpk. Joko,RT 03,0812345678,2&#10;Plotting 2,Lembaga,MI Al-Hidayah,RT 04,,4"></textarea>
+          <button type="button" class="btn btn-primary btn-sm" style="margin-top:8px;" id="btn-import-csv">Import Tujuan</button>
+        </div>
+
+        <div class="card">
+          <h2>3. Tambah Plotting / Tujuan Manual</h2>
+          <div class="grid-2" style="margin-bottom:8px;">
+            <input id="new-plot-name" placeholder="Nama Plotting Baru (misal Plotting 3)">
+            <input id="new-plot-area" placeholder="Area (misal Dusun Barat)">
           </div>
           <button type="button" class="btn btn-soft btn-sm" style="margin-bottom:14px;" id="btn-create-plot">+ Tambah Plotting</button>
 
@@ -524,6 +570,22 @@
         </div>
 
         <div class="card">
+          <h2>4. Edit / Hapus / Buka Kunci Tujuan</h2>
+          <div class="table-wrap">
+            <table>
+              <thead><tr><th>Tujuan</th><th>Jml</th><th>Status</th><th>Aksi</th></tr></thead>
+              <tbody>${allItemRows || '<tr><td colspan="4" class="sub-muted">Belum ada tujuan.</td></tr>'}</tbody>
+            </table>
+          </div>
+        </div>
+
+        ${runningPlots.length ? `
+        <div class="card">
+          <h2>5. Lepas Paksa Rute Darurat</h2>
+          <div class="table-wrap"><table><tbody>${runningRows}</tbody></table></div>
+        </div>` : ''}
+
+        <div class="card">
           <div class="row" style="margin-bottom:8px;">
             <h2 style="margin:0;">Rekap &amp; Tarif Uang Transport</h2>
             <strong>Total: ${rupiah(totalTransport)}</strong>
@@ -536,18 +598,8 @@
           <button type="button" class="btn btn-soft btn-sm" style="margin-bottom:10px;" id="btn-save-settings">Simpan Tarif</button>
           <div class="table-wrap">
             <table>
-              <thead><tr><th>Petugas</th><th>Kendaraan</th><th>Rute</th><th>Transport</th></tr></thead>
+              <thead><tr><th>Tim Pengantar</th><th>Kendaraan</th><th>Rute</th><th>Transport</th></tr></thead>
               <tbody>${transportRows || '<tr><td colspan="4" class="sub-muted">Belum ada data.</td></tr>'}</tbody>
-            </table>
-          </div>
-        </div>
-
-        <div class="card">
-          <h2>Buka Kunci Salah Pencet</h2>
-          <div class="table-wrap">
-            <table>
-              <thead><tr><th>Tujuan</th><th>Oleh</th><th>Tanggal &amp; Waktu</th><th>Aksi</th></tr></thead>
-              <tbody>${lockedRows || '<tr><td colspan="4" class="sub-muted">Belum ada titik terkunci.</td></tr>'}</tbody>
             </table>
           </div>
         </div>
@@ -573,14 +625,14 @@
     }
 
     function render() {
-      saveUser();
+      saveSession();
       const root = document.getElementById('content');
       if (state.tab === 'dashboard') root.innerHTML = renderDashboard();
       else if (state.tab === 'masuk') root.innerHTML = renderMasuk();
       else if (state.tab === 'rute') root.innerHTML = renderRute();
       else root.innerHTML = renderAdmin();
 
-      // Dashboard bindings
+      // Dashboard
       root.querySelectorAll('[data-jump-plot]').forEach(el => {
         el.addEventListener('click', () => {
           state.activePlotId = Number(el.dataset.jumpPlot);
@@ -592,41 +644,26 @@
         el.addEventListener('click', () => { state.dashFilter = el.dataset.dashFilter; render(); });
       });
 
-      // Masuk bindings
-      const inNama = document.getElementById('in-nama');
-      if (inNama) inNama.addEventListener('change', () => { state.user.nama = inNama.value; saveUser(); render(); });
-      const inKend = document.getElementById('in-kendaraan');
-      if (inKend) inKend.addEventListener('change', () => { state.user.kendaraan = inKend.value; saveUser(); });
-      const btnAddCourier = document.getElementById('btn-add-courier');
-      if (btnAddCourier) {
-        btnAddCourier.addEventListener('click', async () => {
-          const namaBaru = document.getElementById('in-new-courier').value.trim();
-          if (!namaBaru) return toast('Isi nama baru terlebih dahulu.');
-          try {
-            const res = await apiPost('add-courier', { nama: namaBaru });
-            state.user.nama = res.courier.nama;
-            saveUser();
-            toast(`Nama ${res.courier.nama} siap dipilih.`);
-            await apiGet();
-          } catch (e) { toast(e.message); }
-        });
-      }
+      // Masuk
+      ['p1', 'p2', 'p3'].forEach(k => {
+        const el = document.getElementById('in-' + k);
+        if (el) el.addEventListener('change', () => { state.session[k] = el.value; saveSession(); if (k === 'p1') render(); });
+      });
+      const inKend = document.getElementById('in-kend');
+      if (inKend) inKend.addEventListener('change', () => { state.session.kendaraan = inKend.value; saveSession(); });
       root.querySelectorAll('[data-pick-plot]').forEach(el => {
-        el.addEventListener('click', () => {
-          state.selectedPlotId = Number(el.dataset.pickPlot);
-          render();
-        });
+        el.addEventListener('click', () => { state.selectedPlotId = Number(el.dataset.pickPlot); render(); });
       });
       const btnClaim = document.getElementById('btn-claim');
       if (btnClaim) {
         btnClaim.addEventListener('click', async () => {
-          if (!state.user.nama) return toast('Pilih nama pengantar dulu.');
-          if (!state.selectedPlotId) return toast('Pilih salah satu plotting.');
           try {
             await apiPost('claim', {
               plotting_id: state.selectedPlotId,
-              nama: state.user.nama,
-              kendaraan: state.user.kendaraan
+              petugas_1: state.session.p1,
+              petugas_2: state.session.p2,
+              petugas_3: state.session.p3,
+              kendaraan: state.session.kendaraan
             });
             state.activePlotId = state.selectedPlotId;
             localStorage.setItem('kalender_active_plot', String(state.selectedPlotId));
@@ -637,7 +674,7 @@
         });
       }
 
-      // Rute bindings
+      // Rute
       root.querySelectorAll('[data-open-plot]').forEach(el => {
         el.addEventListener('click', () => {
           state.activePlotId = Number(el.dataset.openPlot);
@@ -648,41 +685,43 @@
       root.querySelectorAll('[data-mark]').forEach(el => {
         el.addEventListener('click', async () => {
           const [idStr, status] = el.dataset.mark.split(':');
-          const label = status === 'terkirim' ? 'Terkirim' : 'Tunda';
           const defaultNote = status === 'tunda' ? 'Rumah kosong' : '';
           const note = prompt(
             status === 'terkirim'
-              ? 'Catatan penerima (opsional). Setelah disimpan titik ini DIKUNCI:'
-              : 'Alasan tertunda (masih bisa dilanjutkan orang lain):',
+              ? 'Catatan penerima (opsional). Titik Terkirim langsung DIKUNCI:'
+              : 'Alasan tertunda (masih terbuka untuk dilanjutkan):',
             defaultNote
           );
           if (note === null) return;
           try {
-            const res = await apiPost('update-item', {
+            await apiPost('update-item', {
               item_id: Number(idStr),
               status,
               catatan: note,
-              petugas: state.user.nama,
-              kendaraan: state.user.kendaraan
+              team_label: teamText(state.session),
+              kendaraan: state.session.kendaraan
             });
+            toast(status === 'terkirim' ? 'Tercatat & dikunci!' : 'Ditandai Tunda.');
             await apiGet();
-            if (status === 'terkirim') {
-              const allDone = res.plot_status === 'selesai';
-              showThanksModal(
-                state.user.nama,
-                allDone
-                  ? 'Semua tujuan di rute ini sudah terkirim! Kamu akan diarahkan ke Dashboard.'
-                  : 'Pengantaran berhasil tercatat & dikunci.',
-                allDone
-              );
-            } else {
-              toast('Ditandai Tunda (masih bisa dilanjutkan).');
-            }
           } catch (e) { toast(e.message); }
         });
       });
+      const btnFinish = document.getElementById('btn-finish-route');
+      if (btnFinish) {
+        btnFinish.addEventListener('click', async () => {
+          if (!confirm('Akhiri sesi pengiriman rute ini?')) return;
+          try {
+            const res = await apiPost('finish-route', { plotting_id: state.activePlotId });
+            await apiGet();
+            const msg = res.status === 'selesai'
+              ? `Semua tujuan (${res.ok_cnt}/${res.total_cnt}) sudah terkirim & rute dikunci.`
+              : `Pengiriman diakhiri (${res.ok_cnt}/${res.total_cnt} terkirim). Sisa titik kembali terbuka agar bisa dilanjutkan tim lain.`;
+            showThanksModal(res.team || teamText(state.session), msg);
+          } catch (e) { toast(e.message); }
+        });
+      }
 
-      // Admin bindings
+      // Admin
       const btnBackDash = document.getElementById('btn-back-dash');
       if (btnBackDash) btnBackDash.addEventListener('click', () => switchTab('dashboard'));
       const btnVerify = document.getElementById('btn-verify-pin');
@@ -699,34 +738,45 @@
         });
       }
       const btnAdminLogout = document.getElementById('btn-admin-logout');
-      if (btnAdminLogout) {
-        btnAdminLogout.addEventListener('click', () => {
-          state.adminUnlocked = false;
-          switchTab('dashboard');
-        });
-      }
+      if (btnAdminLogout) btnAdminLogout.addEventListener('click', () => { state.adminUnlocked = false; switchTab('dashboard'); });
       const btnExport = document.getElementById('btn-export-csv');
       if (btnExport) btnExport.addEventListener('click', exportCsv);
 
+      const btnImportCouriers = document.getElementById('btn-import-couriers');
+      if (btnImportCouriers) {
+        btnImportCouriers.addEventListener('click', async () => {
+          try {
+            const res = await apiPost('admin/import-couriers', { pin: state.adminPin, text: document.getElementById('in-couriers-text').value });
+            toast(`Berhasil menambahkan ${res.added} nama pengantar.`);
+            await apiGet();
+          } catch (e) { toast(e.message); }
+        });
+      }
+      root.querySelectorAll('[data-del-courier]').forEach(el => {
+        el.addEventListener('click', async () => {
+          if (!confirm('Hapus nama pengantar ini?')) return;
+          try {
+            await apiPost('admin/delete-courier', { pin: state.adminPin, id: Number(el.dataset.delCourier) });
+            await apiGet();
+          } catch (e) { toast(e.message); }
+        });
+      });
       const inCsvFile = document.getElementById('in-csv-file');
       if (inCsvFile) {
         inCsvFile.addEventListener('change', () => {
-          const file = inCsvFile.files && inCsvFile.files[0];
-          if (!file) return;
-          const reader = new FileReader();
-          reader.onload = () => { document.getElementById('in-csv-text').value = String(reader.result || ''); };
-          reader.readAsText(file);
+          const f = inCsvFile.files && inCsvFile.files[0];
+          if (!f) return;
+          const r = new FileReader();
+          r.onload = () => { document.getElementById('in-csv-text').value = String(r.result || ''); };
+          r.readAsText(f);
         });
       }
       const btnImportCsv = document.getElementById('btn-import-csv');
       if (btnImportCsv) {
         btnImportCsv.addEventListener('click', async () => {
           try {
-            const res = await apiPost('admin/import-csv', {
-              pin: state.adminPin,
-              csv: document.getElementById('in-csv-text').value
-            });
-            toast(`Berhasil import ${res.imported} tujuan (${res.created_plots} plotting baru).`);
+            const res = await apiPost('admin/import-csv', { pin: state.adminPin, csv: document.getElementById('in-csv-text').value });
+            toast(`Import ${res.imported} tujuan (${res.created_plots} plotting baru).`);
             await apiGet();
           } catch (e) { toast(e.message); }
         });
@@ -763,6 +813,57 @@
           } catch (e) { toast(e.message); }
         });
       }
+      root.querySelectorAll('[data-edit-item]').forEach(el => {
+        el.addEventListener('click', () => { state.editingItemId = Number(el.dataset.editItem); render(); });
+      });
+      const btnCancelEdit = document.getElementById('btn-cancel-edit');
+      if (btnCancelEdit) btnCancelEdit.addEventListener('click', () => { state.editingItemId = null; render(); });
+      root.querySelectorAll('[data-save-item]').forEach(el => {
+        el.addEventListener('click', async () => {
+          try {
+            await apiPost('admin/edit-item', {
+              pin: state.adminPin,
+              id: Number(el.dataset.saveItem),
+              nama: document.getElementById('ed-nama').value.trim(),
+              jenis: document.getElementById('ed-jenis').value,
+              area: document.getElementById('ed-area').value.trim(),
+              no_wa: document.getElementById('ed-wa').value.trim(),
+              jumlah: Number(document.getElementById('ed-qty').value || 1),
+              urutan: Number(document.getElementById('ed-urut').value || 1)
+            });
+            state.editingItemId = null;
+            toast('Perubahan disimpan.');
+            await apiGet();
+          } catch (e) { toast(e.message); }
+        });
+      });
+      root.querySelectorAll('[data-del-item]').forEach(el => {
+        el.addEventListener('click', async () => {
+          if (!confirm('Hapus tujuan ini?')) return;
+          try {
+            await apiPost('admin/delete-item', { pin: state.adminPin, id: Number(el.dataset.delItem) });
+            await apiGet();
+          } catch (e) { toast(e.message); }
+        });
+      });
+      root.querySelectorAll('[data-unlock-id]').forEach(el => {
+        el.addEventListener('click', async () => {
+          if (!confirm('Buka kunci titik ini?')) return;
+          try {
+            await apiPost('admin/unlock-item', { pin: state.adminPin, item_id: Number(el.dataset.unlockId) });
+            await apiGet();
+          } catch (e) { toast(e.message); }
+        });
+      });
+      root.querySelectorAll('[data-release-plot]').forEach(el => {
+        el.addEventListener('click', async () => {
+          if (!confirm('Lepas paksa rute ini agar bisa diambil tim lain?')) return;
+          try {
+            await apiPost('admin/force-release', { pin: state.adminPin, plotting_id: Number(el.dataset.releasePlot) });
+            await apiGet();
+          } catch (e) { toast(e.message); }
+        });
+      });
       const btnSaveSettings = document.getElementById('btn-save-settings');
       if (btnSaveSettings) {
         btnSaveSettings.addEventListener('click', async () => {
@@ -778,16 +879,6 @@
           } catch (e) { toast(e.message); }
         });
       }
-      root.querySelectorAll('[data-unlock-id]').forEach(el => {
-        el.addEventListener('click', async () => {
-          if (!confirm('Buka kunci titik ini?')) return;
-          try {
-            await apiPost('admin/unlock-item', { pin: state.adminPin, item_id: Number(el.dataset.unlockId) });
-            toast('Kunci dibuka.');
-            await apiGet();
-          } catch (e) { toast(e.message); }
-        });
-      });
     }
 
     document.querySelectorAll('.nav button').forEach(b => b.addEventListener('click', () => switchTab(b.dataset.tab)));
@@ -795,10 +886,7 @@
     document.getElementById('btn-refresh').addEventListener('click', () => apiGet().catch(e => toast(e.message)));
     document.getElementById('btn-thanks-ok').addEventListener('click', () => {
       document.getElementById('thanks-modal').classList.remove('open');
-      if (state.thanksGoDashboard) {
-        state.thanksGoDashboard = false;
-        switchTab('dashboard');
-      }
+      switchTab('dashboard');
     });
 
     apiGet().catch(e => {
