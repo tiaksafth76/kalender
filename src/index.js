@@ -23,10 +23,6 @@ function nowWIB() {
   return `${map.year}-${map.month}-${map.day} ${map.hour}:${map.minute} WIB`;
 }
 
-function normalizeName(name) {
-  return String(name || '').trim().replace(/\s+/g, ' ').toLowerCase();
-}
-
 function getTarifByKendaraan(kendaraan, settings) {
   if (kendaraan === 'Motor') return Number(settings.tarif_motor || 0);
   if (kendaraan === 'Mobil') return Number(settings.tarif_mobil || 0);
@@ -47,31 +43,68 @@ function checkPin(provided, env) {
 
 async function refreshPlottingStatus(db, plottingId) {
   const row = await db.prepare(`
-    SELECT SUM(CASE WHEN status = 'belum' THEN 1 ELSE 0 END) AS belum_cnt
+    SELECT
+      COUNT(*) AS total_cnt,
+      SUM(CASE WHEN status = 'terkirim' THEN 1 ELSE 0 END) AS ok_cnt
     FROM items
     WHERE plotting_id = ?
   `).bind(plottingId).first();
 
-  const p = await db.prepare('SELECT status, petugas FROM plottings WHERE id = ?').bind(plottingId).first();
-  if (!p) return;
+  const total = Number((row && row.total_cnt) || 0);
+  const ok = Number((row && row.ok_cnt) || 0);
+  const p = await db.prepare('SELECT petugas FROM plottings WHERE id = ?').bind(plottingId).first();
+  if (!p) return 'tersedia';
 
-  const belum = Number((row && row.belum_cnt) || 0);
-  if (!p.petugas) {
-    await db.prepare(`UPDATE plottings SET status = 'tersedia', waktu_selesai = '' WHERE id = ?`)
-      .bind(plottingId).run();
-  } else if (belum === 0) {
-    await db.prepare(`UPDATE plottings SET status = 'selesai', waktu_selesai = CASE WHEN waktu_selesai = '' THEN ? ELSE waktu_selesai END WHERE id = ?`)
-      .bind(nowWIB(), plottingId).run();
+  let nextStatus = 'tersedia';
+  if (total > 0 && ok === total) {
+    nextStatus = 'selesai';
+    await db.prepare(`
+      UPDATE plottings
+      SET status = 'selesai',
+          waktu_selesai = CASE WHEN waktu_selesai = '' THEN ? ELSE waktu_selesai END
+      WHERE id = ?
+    `).bind(nowWIB(), plottingId).run();
+  } else if (p.petugas) {
+    nextStatus = 'dalam_pengiriman';
+    await db.prepare(`
+      UPDATE plottings
+      SET status = 'dalam_pengiriman', waktu_selesai = ''
+      WHERE id = ?
+    `).bind(plottingId).run();
   } else {
-    await db.prepare(`UPDATE plottings SET status = 'dalam_pengiriman', waktu_selesai = '' WHERE id = ?`)
-      .bind(plottingId).run();
+    nextStatus = 'tersedia';
+    await db.prepare(`
+      UPDATE plottings
+      SET status = 'tersedia', waktu_selesai = ''
+      WHERE id = ?
+    `).bind(plottingId).run();
   }
+  return nextStatus;
+}
+
+function parseDelimitedLine(line, delimiter) {
+  const out = [];
+  let cur = '';
+  let inQuotes = false;
+  for (let i = 0; i < line.length; i++) {
+    const ch = line[i];
+    if (ch === '"') {
+      if (inQuotes && line[i + 1] === '"') { cur += '"'; i++; }
+      else inQuotes = !inQuotes;
+    } else if (ch === delimiter && !inQuotes) {
+      out.push(cur.trim());
+      cur = '';
+    } else {
+      cur += ch;
+    }
+  }
+  out.push(cur.trim());
+  return out;
 }
 
 export default {
   async fetch(request, env) {
     const url = new URL(request.url);
-
     if (!url.pathname.startsWith('/api/')) {
       return env.ASSETS.fetch(request);
     }
@@ -87,6 +120,7 @@ export default {
     try {
       if (method === 'GET' && path === 'state') {
         const settings = await loadSettings(db);
+        const { results: couriers } = await db.prepare('SELECT id, nama FROM couriers ORDER BY nama ASC').all();
         const { results: plottings } = await db.prepare('SELECT * FROM plottings ORDER BY id ASC').all();
         const { results: items } = await db.prepare('SELECT * FROM items ORDER BY plotting_id ASC, urutan ASC, id ASC').all();
 
@@ -96,6 +130,7 @@ export default {
             tarif_mobil: Number(settings.tarif_mobil || 0),
             tarif_ikut: Number(settings.tarif_ikut || 0)
           },
+          couriers: couriers || [],
           plottings: plottings || [],
           items: items || [],
           server_time: nowWIB()
@@ -108,6 +143,19 @@ export default {
 
       const body = await request.json().catch(() => ({}));
 
+      // Tambah nama pengantar baru dari halaman Masuk
+      if (path === 'add-courier') {
+        const nama = String(body.nama || '').trim().replace(/\s+/g, ' ');
+        if (!nama) return json({ error: 'Nama pengantar tidak boleh kosong.' }, 400);
+
+        const existing = await db.prepare('SELECT id, nama FROM couriers WHERE LOWER(nama) = LOWER(?)').bind(nama).first();
+        if (existing) return json({ ok: true, courier: existing, existed: true });
+
+        const res = await db.prepare('INSERT INTO couriers (nama, created_at) VALUES (?, ?)').bind(nama, nowWIB()).run();
+        return json({ ok: true, courier: { id: res.meta.last_row_id, nama } });
+      }
+
+      // Ambil atau lanjutkan plotting (selama belum 100% terkirim, bisa diambil/dituntaskan orang lain)
       if (path === 'claim') {
         const plottingId = Number(body.plotting_id);
         const nama = String(body.nama || '').trim().replace(/\s+/g, ' ');
@@ -115,23 +163,13 @@ export default {
         const allowedVehicles = ['Motor', 'Mobil', 'Ikut / Bonceng'];
 
         if (!plottingId || !nama || !allowedVehicles.includes(kendaraan)) {
-          return json({ error: 'Nama, kendaraan, dan plotting wajib diisi.' }, 400);
+          return json({ error: 'Nama, kendaraan, dan plotting wajib dipilih.' }, 400);
         }
 
-        const key = normalizeName(nama);
-        const activePlot = await db.prepare(`
-          SELECT p.id, p.nama_rute,
-            (SELECT COUNT(*) FROM items i WHERE i.plotting_id = p.id AND i.status = 'belum') AS sisa
-          FROM plottings p
-          WHERE p.petugas_key = ? AND p.status = 'dalam_pengiriman'
-          LIMIT 1
-        `).bind(key).first();
-
-        if (activePlot) {
-          return json({
-            error: `Kamu masih punya rute aktif: ${activePlot.nama_rute} (sisa ${activePlot.sisa} titik belum dikunjungi). Selesaikan dulu sebelum ambil rute lain.`,
-            active_plotting_id: activePlot.id
-          }, 409);
+        const plot = await db.prepare('SELECT * FROM plottings WHERE id = ?').bind(plottingId).first();
+        if (!plot) return json({ error: 'Plotting tidak ditemukan.' }, 404);
+        if (plot.status === 'selesai') {
+          return json({ error: 'Plotting ini sudah selesai 100% terkirim dan terkunci.' }, 409);
         }
 
         const countItem = await db.prepare('SELECT COUNT(*) AS cnt FROM items WHERE plotting_id = ?').bind(plottingId).first();
@@ -142,64 +180,65 @@ export default {
         const settings = await loadSettings(db);
         const tarif = getTarifByKendaraan(kendaraan, settings);
 
-        const res = await db.prepare(`
+        await db.prepare(`
           UPDATE plottings
           SET status = 'dalam_pengiriman',
               petugas = ?,
-              petugas_key = ?,
               kendaraan = ?,
               tarif_snapshot = ?,
               waktu_ambil = ?,
               waktu_selesai = ''
-          WHERE id = ? AND status = 'tersedia'
-        `).bind(nama, key, kendaraan, tarif, nowWIB(), plottingId).run();
-
-        if (!res.meta || res.meta.changes === 0) {
-          return json({ error: 'Rute ini baru saja diambil petugas lain atau sudah selesai.' }, 409);
-        }
+          WHERE id = ? AND status != 'selesai'
+        `).bind(nama, kendaraan, tarif, nowWIB(), plottingId).run();
 
         return json({ ok: true, plotting_id: plottingId });
       }
 
+      // Update status titik: hanya 'terkirim' yang dikunci; 'tunda' tetap terbuka
       if (path === 'update-item') {
         const itemId = Number(body.item_id);
         const status = String(body.status || '').trim();
         const catatan = String(body.catatan || '').trim();
         const petugas = String(body.petugas || '').trim();
+        const kendaraan = String(body.kendaraan || '').trim();
 
         if (!itemId || !['terkirim', 'tunda'].includes(status)) {
           return json({ error: 'Data status tidak valid.' }, 400);
         }
+        if (!petugas) {
+          return json({ error: 'Pilih nama pengantar terlebih dahulu di tab Masuk.' }, 400);
+        }
 
         const item = await db.prepare('SELECT * FROM items WHERE id = ?').bind(itemId).first();
         if (!item) return json({ error: 'Tujuan tidak ditemukan.' }, 404);
-
-        if (Number(item.locked) === 1) {
-          return json({ error: 'Status titik ini sudah dikunci. Hubungi Koordinator jika perlu koreksi.' }, 409);
+        if (Number(item.locked) === 1 || item.status === 'terkirim') {
+          return json({ error: 'Titik ini sudah terkirim dan terkunci.' }, 409);
         }
 
-        const plot = await db.prepare('SELECT * FROM plottings WHERE id = ?').bind(item.plotting_id).first();
-        if (!plot || plot.status !== 'dalam_pengiriman') {
-          return json({ error: 'Ambil rute ini terlebih dahulu sebelum mengisi status.' }, 409);
-        }
-
-        if (petugas && normalizeName(petugas) !== plot.petugas_key) {
-          return json({ error: `Rute ini sedang dikerjakan oleh ${plot.petugas}.` }, 403);
-        }
-
+        const lockedFlag = status === 'terkirim' ? 1 : 0;
         const ts = nowWIB();
-        const res = await db.prepare(`
+        await db.prepare(`
           UPDATE items
-          SET status = ?, locked = 1, catatan = ?, waktu_update = ?
+          SET status = ?, locked = ?, catatan = ?, petugas_nama = ?, kendaraan_nama = ?, waktu_update = ?
           WHERE id = ? AND locked = 0
-        `).bind(status, catatan, ts, itemId).run();
+        `).bind(status, lockedFlag, catatan, petugas, kendaraan, ts, itemId).run();
 
-        if (!res.meta || res.meta.changes === 0) {
-          return json({ error: 'Titik ini baru saja diisi dan dikunci.' }, 409);
-        }
+        // Pastikan nama/kendaraan terbaru tercatat di plotting yang sedang dikerjakan
+        const settings = await loadSettings(db);
+        const tarif = getTarifByKendaraan(kendaraan || 'Motor', settings);
+        await db.prepare(`
+          UPDATE plottings
+          SET petugas = ?, kendaraan = ?, tarif_snapshot = ?
+          WHERE id = ? AND status != 'selesai'
+        `).bind(petugas, kendaraan || 'Motor', tarif, item.plotting_id).run();
 
-        await refreshPlottingStatus(db, item.plotting_id);
-        return json({ ok: true, waktu_update: ts });
+        const plotStatus = await refreshPlottingStatus(db, item.plotting_id);
+        return json({
+          ok: true,
+          waktu_update: ts,
+          plot_status: plotStatus,
+          plotting_id: item.plotting_id
+        });
       }
 
       if (path.startsWith('admin/')) {
@@ -216,8 +255,8 @@ export default {
         if (!namaRute) return json({ error: 'Nama plotting wajib diisi.' }, 400);
 
         const res = await db.prepare(`
-          INSERT INTO plottings (nama_rute, area, is_retry, status, created_at)
-          VALUES (?, ?, 0, 'tersedia', ?)
+          INSERT INTO plottings (nama_rute, area, status, created_at)
+          VALUES (?, ?, 'tersedia', ?)
         `).bind(namaRute, area, nowWIB()).run();
 
         return json({ ok: true, id: res.meta.last_row_id });
@@ -230,97 +269,96 @@ export default {
         const area = String(body.area || '').trim();
         const noWa = String(body.no_wa || '').trim();
         const jumlah = Math.max(1, Number(body.jumlah || 1));
-        const urutan = Number(body.urutan || 0);
 
         if (!plottingId || !nama) {
           return json({ error: 'Plotting dan nama tujuan wajib diisi.' }, 400);
         }
 
         const maxRow = await db.prepare('SELECT COALESCE(MAX(urutan), 0) AS mx FROM items WHERE plotting_id = ?').bind(plottingId).first();
-        const nextUrutan = urutan > 0 ? urutan : Number((maxRow && maxRow.mx) || 0) + 1;
+        const nextUrutan = Number((maxRow && maxRow.mx) || 0) + 1;
 
         const res = await db.prepare(`
-          INSERT INTO items (plotting_id, is_latest, urutan, jenis, nama, area, no_wa, jumlah, status, locked)
-          VALUES (?, 1, ?, ?, ?, ?, ?, ?, 'belum', 0)
+          INSERT INTO items (plotting_id, urutan, jenis, nama, area, no_wa, jumlah, status, locked)
+          VALUES (?, ?, ?, ?, ?, ?, ?, 'belum', 0)
         `).bind(plottingId, nextUrutan, jenis, nama, area, noWa, jumlah).run();
 
-        const newId = res.meta.last_row_id;
-        await db.prepare('UPDATE items SET ref_root_id = ? WHERE id = ?').bind(newId, newId).run();
         await refreshPlottingStatus(db, plottingId);
-        return json({ ok: true, id: newId });
+        return json({ ok: true, id: res.meta.last_row_id });
       }
 
-      if (path === 'admin/create-retry') {
-        const itemIds = Array.isArray(body.item_ids) ? body.item_ids.map(Number).filter(Boolean) : [];
-        const namaRute = String(body.nama_rute || '').trim() || `Plotting Ulang (${nowWIB().slice(0, 10)})`;
+      // Import massal CSV / Paste Excel / Google Sheets
+      // Format kolom: Plotting, Jenis, Nama Tujuan, Area, No WA, Jumlah
+      if (path === 'admin/import-csv') {
+        const raw = String(body.csv || '').trim();
+        if (!raw) return json({ error: 'Data CSV / Sheets masih kosong.' }, 400);
 
-        if (itemIds.length === 0) return json({ error: 'Pilih minimal 1 titik Tunda untuk diulang.' }, 400);
+        const lines = raw.split(/\r?\n/).map(l => l.trim()).filter(Boolean);
+        if (!lines.length) return json({ error: 'Tidak ada baris data.' }, 400);
 
-        const placeholders = itemIds.map(() => '?').join(',');
-        const { results: sourceItems } = await db.prepare(`
-          SELECT * FROM items
-          WHERE id IN (${placeholders}) AND is_latest = 1 AND status = 'tunda'
-          ORDER BY urutan ASC, id ASC
-        `).bind(...itemIds).all();
+        const delimiter = lines[0].includes('\t') ? '\t' : (lines[0].includes(';') && !lines[0].includes(',') ? ';' : ',');
+        const { results: existingPlots } = await db.prepare('SELECT id, nama_rute FROM plottings').all();
+        const plotMap = {};
+        for (const p of existingPlots || []) plotMap[p.nama_rute.toLowerCase()] = p.id;
 
-        if (!sourceItems || sourceItems.length === 0) {
-          return json({ error: 'Tidak ada titik Tunda valid yang dipilih.' }, 400);
-        }
+        let imported = 0;
+        let createdPlots = 0;
 
-        const plotRes = await db.prepare(`
-          INSERT INTO plottings (nama_rute, area, is_retry, status, created_at)
-          VALUES (?, 'Ulang Titik Tunda', 1, 'tersedia', ?)
-        `).bind(namaRute, nowWIB()).run();
-        const newPlotId = plotRes.meta.last_row_id;
+        for (let idx = 0; idx < lines.length; idx++) {
+          const cols = parseDelimitedLine(lines[idx], delimiter);
+          if (cols.length < 3) continue;
 
-        let seq = 1;
-        for (const s of sourceItems) {
-          const rootId = s.ref_root_id || s.id;
-          await db.prepare('UPDATE items SET is_latest = 0 WHERE id = ?').bind(s.id).run();
+          const col0Lower = (cols[0] || '').toLowerCase();
+          if (idx === 0 && (col0Lower === 'plotting' || col0Lower === 'rute' || col0Lower === 'nama plotting')) {
+            continue;
+          }
+
+          const namaPlot = String(cols[0] || '').trim();
+          const jenisRaw = String(cols[1] || '').trim().toLowerCase();
+          const jenis = jenisRaw.startsWith('lemb') ? 'Lembaga' : 'Rumah';
+          const namaTujuan = String(cols[2] || '').trim();
+          const area = String(cols[3] || '').trim();
+          const noWa = String(cols[4] || '').trim();
+          const jumlah = Math.max(1, Number(String(cols[5] || '1').replace(/[^0-9]/g, '')) || 1);
+
+          if (!namaPlot || !namaTujuan) continue;
+
+          let plotId = plotMap[namaPlot.toLowerCase()];
+          if (!plotId) {
+            const pRes = await db.prepare(`
+              INSERT INTO plottings (nama_rute, area, status, created_at)
+              VALUES (?, ?, 'tersedia', ?)
+            `).bind(namaPlot, area, nowWIB()).run();
+            plotId = pRes.meta.last_row_id;
+            plotMap[namaPlot.toLowerCase()] = plotId;
+            createdPlots++;
+          }
+
+          const maxRow = await db.prepare('SELECT COALESCE(MAX(urutan), 0) AS mx FROM items WHERE plotting_id = ?').bind(plotId).first();
+          const nextUrutan = Number((maxRow && maxRow.mx) || 0) + 1;
+
           await db.prepare(`
-            INSERT INTO items (plotting_id, ref_root_id, is_latest, urutan, jenis, nama, area, no_wa, jumlah, status, locked)
-            VALUES (?, ?, 1, ?, ?, ?, ?, ?, ?, 'belum', 0)
-          `).bind(newPlotId, rootId, seq++, s.jenis, s.nama, s.area, s.no_wa, s.jumlah).run();
+            INSERT INTO items (plotting_id, urutan, jenis, nama, area, no_wa, jumlah, status, locked)
+            VALUES (?, ?, ?, ?, ?, ?, ?, 'belum', 0)
+          `).bind(plotId, nextUrutan, jenis, namaTujuan, area, noWa, jumlah).run();
+
+          await refreshPlottingStatus(db, plotId);
+          imported++;
         }
 
-        return json({ ok: true, plotting_id: newPlotId, count: sourceItems.length });
+        return json({ ok: true, imported, created_plots: createdPlots });
       }
 
       if (path === 'admin/unlock-item') {
         const itemId = Number(body.item_id);
         const item = await db.prepare('SELECT * FROM items WHERE id = ?').bind(itemId).first();
         if (!item) return json({ error: 'Titik tidak ditemukan.' }, 404);
-        if (Number(item.is_latest) !== 1) {
-          return json({ error: 'Titik ini sudah ada di Plotting Ulang yang lebih baru.' }, 409);
-        }
 
         await db.prepare(`
-          UPDATE items SET status = 'belum', locked = 0, catatan = '', waktu_update = ''
+          UPDATE items SET status = 'belum', locked = 0, catatan = '', petugas_nama = '', kendaraan_nama = '', waktu_update = ''
           WHERE id = ?
         `).bind(itemId).run();
 
         await refreshPlottingStatus(db, item.plotting_id);
-        return json({ ok: true });
-      }
-
-      if (path === 'admin/release-plotting') {
-        const plottingId = Number(body.plotting_id);
-        const plot = await db.prepare('SELECT * FROM plottings WHERE id = ?').bind(plottingId).first();
-        if (!plot) return json({ error: 'Plotting tidak ditemukan.' }, 404);
-
-        const doneRow = await db.prepare(
-          `SELECT COUNT(*) AS cnt FROM items WHERE plotting_id = ? AND status != 'belum'`
-        ).bind(plottingId).first();
-        if (Number((doneRow && doneRow.cnt) || 0) > 0) {
-          return json({ error: 'Rute yang sudah ada titik Terkirim/Tunda tidak bisa dilepas penuh.' }, 409);
-        }
-
-        await db.prepare(`
-          UPDATE plottings
-          SET status = 'tersedia', petugas = '', petugas_key = '', kendaraan = '', tarif_snapshot = 0, waktu_ambil = '', waktu_selesai = ''
-          WHERE id = ?
-        `).bind(plottingId).run();
-
         return json({ ok: true });
       }
 
