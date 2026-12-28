@@ -1,3 +1,19 @@
+function nowWIB() {
+  const parts = new Intl.DateTimeFormat('en-GB', {
+    timeZone: 'Asia/Jakarta',
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+    hour: '2-digit',
+    minute: '2-digit',
+    second: '2-digit',
+    hour12: false
+  }).formatToParts(new Date());
+  const map = {};
+  for (const p of parts) map[p.type] = p.value;
+  return `${map.year}-${map.month}-${map.day} ${map.hour}:${map.minute}:${map.second} WIB`;
+}
+
 function json(data, status = 200) {
   return new Response(JSON.stringify(data), {
     status,
@@ -8,80 +24,57 @@ function json(data, status = 200) {
   });
 }
 
-function nowWIB() {
-  const parts = new Intl.DateTimeFormat('en-GB', {
-    timeZone: 'Asia/Jakarta',
-    year: 'numeric',
-    month: '2-digit',
-    day: '2-digit',
-    hour: '2-digit',
-    minute: '2-digit',
-    hour12: false
-  }).formatToParts(new Date());
-  const map = {};
-  for (const p of parts) map[p.type] = p.value;
-  return `${map.year}-${map.month}-${map.day} ${map.hour}:${map.minute} WIB`;
+function norm(s) {
+  return String(s || '').trim().toLowerCase();
 }
 
-function getTarifByKendaraan(kendaraan, settings) {
-  if (kendaraan === 'Motor') return Number(settings.tarif_motor || 0);
-  if (kendaraan === 'Mobil') return Number(settings.tarif_mobil || 0);
-  return Number(settings.tarif_ikut || 0);
+function isAdmin(req, env) {
+  const pin = req.headers.get('X-Admin-Pin') || '';
+  const expected = env.ADMIN_PIN || '1234';
+  return pin === String(expected);
 }
 
-function formatTeam(p) {
-  return [p.petugas, p.petugas_2, p.petugas_3].filter(Boolean).join(', ');
+function getPlotMembers(plot) {
+  return [plot.petugas, plot.petugas_2, plot.petugas_3]
+    .map(norm)
+    .filter(Boolean);
 }
 
-async function loadSettings(db) {
-  const { results } = await db.prepare('SELECT key, value FROM settings').all();
-  const obj = { tarif_motor: '20000', tarif_mobil: '50000', tarif_ikut: '0' };
-  for (const row of results || []) obj[row.key] = row.value;
-  return obj;
+function isMemberOfPlot(plot, actorNames) {
+  if (!Array.isArray(actorNames) || actorNames.length === 0) return false;
+  const members = getPlotMembers(plot);
+  if (members.length === 0) return false;
+  return actorNames.map(norm).filter(Boolean).some(a => members.includes(a));
 }
 
-function checkPin(provided, env) {
-  const expected = String(env.ADMIN_PIN || '1234');
-  return String(provided || '').trim() === expected;
-}
-
-async function syncPlotAfterItemChange(db, plottingId) {
-  const row = await db.prepare(`
-    SELECT COUNT(*) AS total_cnt,
-           SUM(CASE WHEN status = 'terkirim' THEN 1 ELSE 0 END) AS ok_cnt
-    FROM items WHERE plotting_id = ?
-  `).bind(plottingId).first();
-
-  const total = Number((row && row.total_cnt) || 0);
-  const ok = Number((row && row.ok_cnt) || 0);
-  if (total > 0 && ok === total) {
-    await db.prepare(`
-      UPDATE plottings
-      SET status = 'selesai',
-          device_token = '',
-          waktu_selesai = CASE WHEN waktu_selesai = '' THEN ? ELSE waktu_selesai END
-      WHERE id = ?
-    `).bind(nowWIB(), plottingId).run();
-    return 'selesai';
+function cleanActorArray(val) {
+  if (!Array.isArray(val)) return [];
+  const seen = new Set();
+  const out = [];
+  for (const x of val) {
+    const t = String(x || '').trim();
+    const k = norm(t);
+    if (t && !seen.has(k)) {
+      seen.add(k);
+      out.push(t);
+    }
   }
-  const p = await db.prepare('SELECT status FROM plottings WHERE id = ?').bind(plottingId).first();
-  if (p && p.status === 'selesai') {
-    await db.prepare(`UPDATE plottings SET status = 'belum_tuntas', device_token = '', waktu_selesai = '' WHERE id = ?`)
-      .bind(plottingId).run();
-    return 'belum_tuntas';
-  }
-  return p ? p.status : 'tersedia';
+  return out.slice(0, 3);
 }
 
-function parseDelimitedLine(line, delimiter) {
+function parseCSVLine(line, delimiter) {
   const out = [];
   let cur = '';
   let inQuotes = false;
   for (let i = 0; i < line.length; i++) {
     const ch = line[i];
     if (ch === '"') {
-      if (inQuotes && line[i + 1] === '"') { cur += '"'; i++; }
-      else inQuotes = !inQuotes;
+      if (inQuotes && line[i + 1] === '"') {
+        cur += '"';
+        i++;
+      } else {
+        inQuotes = !inQuotes;
+      }
     } else if (ch === delimiter && !inQuotes) {
       out.push(cur.trim());
       cur = '';
@@ -93,369 +86,654 @@ function parseDelimitedLine(line, delimiter) {
   return out;
 }
 
+function detectDelimiter(text) {
+  const first = (text.split(/\r?\n/).find(l => l.trim()) || '');
+  const tabs = (first.match(/\t/g) || []).length;
+  const semis = (first.match(/;/g) || []).length;
+  const commas = (first.match(/,/g) || []).length;
+  if (tabs >= semis && tabs >= commas && tabs > 0) return '\t';
+  if (semis >= commas && semis > 0) return ';';
+  return ',';
+}
+
+async function tryAutoFinishPlot(env, plottingId) {
+  const itemStats = await env.DB.prepare(
+    `SELECT COUNT(*) AS total,
+            SUM(CASE WHEN status != 'terkirim' THEN 1 ELSE 0 END) AS unfinished
+     FROM items WHERE plotting_id = ?`
+  ).bind(plottingId).first();
+
+  const total = Number(itemStats?.total || 0);
+  const unfinished = Number(itemStats?.unfinished || 0);
+
+  if (total === 0) {
+    return { auto_finished: false, waiting_acc_count: 0 };
+  }
+
+  const pendingRow = await env.DB.prepare(
+    `SELECT COUNT(*) AS cnt FROM item_requests WHERE plotting_id = ? AND status = 'pending'`
+  ).bind(plottingId).first();
+  const pendingCount = Number(pendingRow?.cnt || 0);
+
+  if (unfinished === 0 && pendingCount === 0) {
+    const plot = await env.DB.prepare(
+      `SELECT id, status, petugas, petugas_2, petugas_3 FROM plottings WHERE id = ?`
+    ).bind(plottingId).first();
+
+    if (plot && plot.status !== 'selesai') {
+      const ts = nowWIB();
+      await env.DB.prepare(
+        `UPDATE plottings SET status = 'selesai', waktu_selesai = ?, device_token = '' WHERE id = ?`
+      ).bind(ts, plottingId).run();
+      return {
+        auto_finished: true,
+        waiting_acc_count: 0,
+        waktu_selesai: ts,
+        team: [plot.petugas, plot.petugas_2, plot.petugas_3].filter(Boolean)
+      };
+    }
+  }
+
+  if (unfinished === 0 && pendingCount > 0) {
+    return { auto_finished: false, waiting_acc_count: pendingCount };
+  }
+
+  return { auto_finished: false, waiting_acc_count: pendingCount };
+}
+
 export default {
-  async fetch(request, env) {
-    const url = new URL(request.url);
-    if (!url.pathname.startsWith('/api/')) {
-      return env.ASSETS.fetch(request);
-    }
+  async fetch(req, env) {
+    const url = new URL(req.url);
+    const path = url.pathname;
 
-    const db = env.DB;
-    if (!db) {
-      return json({ error: 'Binding database D1 (DB) belum dipasang di Cloudflare Workers.' }, 500);
+    if (!path.startsWith('/api/')) {
+      return env.ASSETS.fetch(req);
     }
-
-    const path = url.pathname.replace(/^\/api\/?/, '');
-    const method = request.method.toUpperCase();
 
     try {
-      if (method === 'GET' && path === 'state') {
-        const reqToken = String(request.headers.get('X-Device-Token') || url.searchParams.get('device_token') || '').trim();
-        const settings = await loadSettings(db);
-        const { results: couriers } = await db.prepare('SELECT id, nama, COALESCE(allow_multi, 0) AS allow_multi FROM couriers ORDER BY nama ASC').all();
-        const { results: rawPlottings } = await db.prepare('SELECT * FROM plottings ORDER BY id ASC').all();
-        const { results: items } = await db.prepare('SELECT * FROM items ORDER BY plotting_id ASC, urutan ASC, id ASC').all();
+      // GET /api/state
+      if (req.method === 'GET' && path === '/api/state') {
+        const deviceToken = (url.searchParams.get('device_token') || '').trim();
+        const actorsRaw = url.searchParams.get('actors') || '';
+        const actors = actorsRaw.split(',').map(s => s.trim()).filter(Boolean);
+        const adminOk = isAdmin(req, env);
 
-        // Jangan pernah kirim device_token milik HP lain ke browser — cukup kirim flag is_mine
-        const plottings = (rawPlottings || []).map(p => {
+        const settingsRows = await env.DB.prepare(`SELECT key, value FROM settings`).all();
+        const settings = { tarif_motor: '20000', tarif_mobil: '50000', tarif_ikut: '0' };
+        for (const r of (settingsRows.results || [])) settings[r.key] = r.value;
+
+        const couriersRes = await env.DB.prepare(
+          `SELECT id, nama, allow_multi, created_at FROM couriers ORDER BY nama COLLATE NOCASE ASC`
+        ).all();
+
+        const plotsRes = await env.DB.prepare(
+          `SELECT id, nama_rute, area, status, petugas, petugas_2, petugas_3, kendaraan,
+                  tarif_snapshot, waktu_ambil, waktu_selesai, device_token, created_at
+           FROM plottings ORDER BY id ASC`
+        ).all();
+
+        const itemsRes = await env.DB.prepare(
+          `SELECT id, plotting_id, urutan, jenis, nama, area, no_wa, jumlah,
+                  status, locked, catatan, petugas_nama, kendaraan_nama, waktu_update
+           FROM items ORDER BY plotting_id ASC, urutan ASC, id ASC`
+        ).all();
+
+        const reqsRes = await env.DB.prepare(
+          adminOk
+            ? `SELECT * FROM item_requests ORDER BY CASE status WHEN 'pending' THEN 0 ELSE 1 END, id DESC`
+            : `SELECT id, plotting_id, jenis, nama, area, no_wa, jumlah, catatan, requested_by, status, admin_note, created_at, resolved_at
+               FROM item_requests WHERE status IN ('pending', 'rejected') ORDER BY id DESC`
+        ).all();
+
+        const pendingMap = {};
+        for (const r of (reqsRes.results || [])) {
+          if (r.status === 'pending') {
+            pendingMap[r.plotting_id] = (pendingMap[r.plotting_id] || 0) + 1;
+          }
+        }
+
+        const plottings = (plotsRes.results || []).map(p => {
+          const isMine = (
+            p.status === 'dalam_pengiriman' &&
+            Boolean(deviceToken) &&
+            Boolean(p.device_token) &&
+            p.device_token === deviceToken &&
+            isMemberOfPlot(p, actors)
+          );
           const { device_token, ...safe } = p;
-          const isMine = Boolean(reqToken && device_token && reqToken === device_token && p.status === 'dalam_pengiriman');
-          return { ...safe, is_mine: isMine };
+          return {
+            ...safe,
+            is_mine: isMine,
+            pending_requests: pendingMap[p.id] || 0
+          };
         });
 
         return json({
-          settings: {
-            tarif_motor: Number(settings.tarif_motor || 0),
-            tarif_mobil: Number(settings.tarif_mobil || 0),
-            tarif_ikut: Number(settings.tarif_ikut || 0)
-          },
-          couriers: couriers || [],
+          ok: true,
+          settings,
+          couriers: couriersRes.results || [],
           plottings,
-          items: items || [],
-          server_time: nowWIB()
+          items: itemsRes.results || [],
+          item_requests: reqsRes.results || []
         });
       }
 
-      if (method !== 'POST') return json({ error: 'Endpoint tidak ditemukan.' }, 404);
-      const body = await request.json().catch(() => ({}));
-
-      // POST /api/claim (kunci device_token + cek ACC Multi-Rute)
-      if (path === 'claim') {
-        const plottingId = Number(body.plotting_id);
-        const p1 = String(body.petugas_1 || '').trim();
-        const p2Raw = String(body.petugas_2 || '').trim();
-        const p3Raw = String(body.petugas_3 || '').trim();
-        const p2 = p2Raw && p2Raw !== p1 ? p2Raw : '';
-        const p3 = p3Raw && p3Raw !== p1 && p3Raw !== p2 ? p3Raw : '';
-        const kendaraan = String(body.kendaraan || '').trim();
+      // POST /api/claim-route
+      if (req.method === 'POST' && path === '/api/claim-route') {
+        const body = await req.json();
+        const plotId = Number(body.plotting_id);
         const deviceToken = String(body.device_token || '').trim();
-        const allowedVehicles = ['Motor', 'Mobil', 'Ikut / Bonceng'];
+        const actors = cleanActorArray(body.actor_names);
+        const kendaraan = String(body.kendaraan || 'Motor').trim();
 
-        if (!plottingId || !p1 || !allowedVehicles.includes(kendaraan) || !deviceToken) {
-          return json({ error: 'Pilih minimal Pengantar 1, kendaraan, dan plotting.' }, 400);
+        if (!plotId || !deviceToken || actors.length === 0) {
+          return json({ ok: false, error: 'Nama pengantar, kendaraan, dan plotingan wajib dipilih.' }, 400);
         }
 
-        const countItem = await db.prepare('SELECT COUNT(*) AS cnt FROM items WHERE plotting_id = ?').bind(plottingId).first();
-        if (!countItem || Number(countItem.cnt) === 0) {
-          return json({ error: 'Plotting ini belum memiliki tujuan.' }, 400);
+        const plot = await env.DB.prepare(`SELECT * FROM plottings WHERE id = ?`).bind(plotId).first();
+        if (!plot) return json({ ok: false, error: 'Plotingan tidak ditemukan.' }, 404);
+        if (plot.status === 'selesai') {
+          return json({ ok: false, error: 'Plotingan ini sudah selesai.' }, 400);
+        }
+        if (plot.status === 'dalam_pengiriman') {
+          const isSameOwner = plot.device_token === deviceToken && isMemberOfPlot(plot, actors);
+          if (isSameOwner) {
+            return json({ ok: true, plotting_id: plotId, resumed: true });
+          }
+          return json({ ok: false, error: 'Plotingan ini sedang diantar tim lain.' }, 409);
         }
 
-        // Cek apakah ada pengantar yang masih aktif di rute lain tanpa ACC Koordinator
-        const selectedNames = [p1, p2, p3].filter(Boolean);
-        const { results: activePlots } = await db.prepare(`
-          SELECT id, nama_rute, petugas, petugas_2, petugas_3
-          FROM plottings
-          WHERE status = 'dalam_pengiriman'
-        `).all();
+        // Cek apakah pengantar sudah punya rute aktif tanpa ACC Multi-Rute
+        const activePlotsRes = await env.DB.prepare(
+          `SELECT id, nama_rute, petugas, petugas_2, petugas_3 FROM plottings WHERE status = 'dalam_pengiriman'`
+        ).all();
+        const activePlots = activePlotsRes.results || [];
 
-        for (const nama of selectedNames) {
-          const namaLow = nama.toLowerCase();
-          const busyPlot = (activePlots || []).find(ap => {
-            const members = [ap.petugas, ap.petugas_2, ap.petugas_3].filter(Boolean).map(m => m.toLowerCase());
-            return members.includes(namaLow);
-          });
+        const couriersRes = await env.DB.prepare(`SELECT nama, allow_multi FROM couriers`).all();
+        const allowMultiMap = {};
+        for (const c of (couriersRes.results || [])) {
+          allowMultiMap[norm(c.nama)] = Number(c.allow_multi) === 1;
+        }
 
-          if (busyPlot) {
-            const cRow = await db.prepare('SELECT COALESCE(allow_multi, 0) AS allow_multi FROM couriers WHERE LOWER(nama) = LOWER(?)').bind(nama).first();
-            const hasAcc = Number((cRow && cRow.allow_multi) || 0) === 1;
-            if (!hasAcc) {
-              return json({
-                error: `${nama} masih membawa ${busyPlot.nama_rute}. Untuk ambil lebih dari 1 plotting harus ACC Koordinator terlebih dahulu.`
-              }, 409);
-            }
+        for (const name of actors) {
+          const k = norm(name);
+          const alreadyActive = activePlots.find(ap => getPlotMembers(ap).includes(k));
+          if (alreadyActive && !allowMultiMap[k]) {
+            return json({
+              ok: false,
+              error: `${name} masih aktif mengantar "${alreadyActive.nama_rute}". Minta ACC Multi-Rute ke Koordinator jika harus ambil lebih dari 1 plotingan.`
+            }, 403);
           }
         }
 
-        const settings = await loadSettings(db);
-        const tarif = getTarifByKendaraan(kendaraan, settings);
+        const sRows = await env.DB.prepare(`SELECT key, value FROM settings`).all();
+        const sMap = {};
+        for (const r of (sRows.results || [])) sMap[r.key] = Number(r.value || 0);
+        let tarif = 0;
+        const kn = norm(kendaraan);
+        if (kn.includes('motor')) tarif = sMap.tarif_motor || 0;
+        else if (kn.includes('mobil')) tarif = sMap.tarif_mobil || 0;
+        else tarif = sMap.tarif_ikut || 0;
 
-        const res = await db.prepare(`
-          UPDATE plottings
-          SET status = 'dalam_pengiriman',
-              petugas = ?,
-              petugas_2 = ?,
-              petugas_3 = ?,
-              kendaraan = ?,
-              tarif_snapshot = ?,
-              device_token = ?,
-              waktu_ambil = ?,
-              waktu_selesai = ''
-          WHERE id = ? AND status IN ('tersedia', 'belum_tuntas')
-        `).bind(p1, p2, p3, kendaraan, tarif, deviceToken, nowWIB(), plottingId).run();
+        const ts = nowWIB();
+        await env.DB.prepare(
+          `UPDATE plottings
+           SET status = 'dalam_pengiriman',
+               petugas = ?, petugas_2 = ?, petugas_3 = ?,
+               kendaraan = ?, tarif_snapshot = ?,
+               waktu_ambil = ?, waktu_selesai = '', device_token = ?
+           WHERE id = ?`
+        ).bind(
+          actors[0] || '',
+          actors[1] || '',
+          actors[2] || '',
+          kendaraan,
+          tarif,
+          ts,
+          deviceToken,
+          plotId
+        ).run();
 
-        if (!res.meta || res.meta.changes === 0) {
-          return json({ error: 'Plotting ini sedang Dalam Pengiriman atau sudah Selesai.' }, 409);
-        }
-
-        return json({ ok: true, plotting_id: plottingId });
+        return json({ ok: true, plotting_id: plotId, waktu_ambil: ts });
       }
 
-      // POST /api/update-item (wajib HP pemilik rute)
-      if (path === 'update-item') {
-        const itemId = Number(body.item_id);
-        const status = String(body.status || '').trim();
+      // POST /api/update-item
+      if (req.method === 'POST' && path === '/api/update-item') {
+        const body = await req.json();
+        const itemId = Number(body.id);
+        const newStatus = String(body.status || '').trim().toLowerCase();
         const catatan = String(body.catatan || '').trim();
         const deviceToken = String(body.device_token || '').trim();
+        const actors = cleanActorArray(body.actor_names);
 
-        if (!itemId || !['terkirim', 'tunda'].includes(status)) {
-          return json({ error: 'Data status tidak valid.' }, 400);
+        if (!itemId || !['belum', 'tunda', 'terkirim'].includes(newStatus)) {
+          return json({ ok: false, error: 'Data pembaruan tujuan tidak valid.' }, 400);
         }
 
-        const item = await db.prepare('SELECT * FROM items WHERE id = ?').bind(itemId).first();
-        if (!item) return json({ error: 'Tujuan tidak ditemukan.' }, 404);
-        if (Number(item.locked) === 1 || item.status === 'terkirim') {
-          return json({ error: 'Titik ini sudah terkirim dan terkunci.' }, 409);
-        }
+        const item = await env.DB.prepare(`SELECT * FROM items WHERE id = ?`).bind(itemId).first();
+        if (!item) return json({ ok: false, error: 'Tujuan tidak ditemukan.' }, 404);
 
-        const plot = await db.prepare('SELECT * FROM plottings WHERE id = ?').bind(item.plotting_id).first();
+        const plot = await env.DB.prepare(`SELECT * FROM plottings WHERE id = ?`).bind(item.plotting_id).first();
         if (!plot || plot.status !== 'dalam_pengiriman') {
-          return json({ error: 'Rute ini belum dimulai. Ambil rute dulu di tab Masuk.' }, 409);
+          return json({ ok: false, error: 'Plotingan ini sedang tidak aktif.' }, 403);
+        }
+        if (!deviceToken || plot.device_token !== deviceToken || !isMemberOfPlot(plot, actors)) {
+          return json({ ok: false, error: 'Akses ditolak: rute ini milik pengantar/perangkat lain.' }, 403);
+        }
+        if (Number(item.locked) === 1) {
+          return json({ ok: false, error: 'Tujuan ini sudah Terkirim dan terkunci. Hubungi Koordinator jika salah pencet.' }, 409);
         }
 
-        if (!deviceToken || plot.device_token !== deviceToken) {
-          return json({ error: `Akses ditolak. Rute ini sedang dikerjakan oleh ${formatTeam(plot)} dari HP lain.` }, 403);
-        }
-
-        const lockedFlag = status === 'terkirim' ? 1 : 0;
+        const locked = newStatus === 'terkirim' ? 1 : 0;
         const ts = nowWIB();
-        await db.prepare(`
-          UPDATE items
-          SET status = ?, locked = ?, catatan = ?, petugas_nama = ?, kendaraan_nama = ?, waktu_update = ?
-          WHERE id = ? AND locked = 0
-        `).bind(status, lockedFlag, catatan, formatTeam(plot), plot.kendaraan, ts, itemId).run();
+        const teamLabel = [plot.petugas, plot.petugas_2, plot.petugas_3].filter(Boolean).join(', ');
 
-        return json({ ok: true, waktu_update: ts });
+        await env.DB.prepare(
+          `UPDATE items
+           SET status = ?, locked = ?, catatan = ?, petugas_nama = ?, kendaraan_nama = ?, waktu_update = ?
+           WHERE id = ?`
+        ).bind(newStatus, locked, catatan, teamLabel, plot.kendaraan || '', ts, itemId).run();
+
+        let autoInfo = { auto_finished: false, waiting_acc_count: 0 };
+        if (newStatus === 'terkirim') {
+          autoInfo = await tryAutoFinishPlot(env, item.plotting_id);
+        }
+
+        return json({ ok: true, waktu_update: ts, ...autoInfo });
       }
 
-      // POST /api/finish-route (wajib HP pemilik rute)
-      if (path === 'finish-route') {
-        const plottingId = Number(body.plotting_id);
+      // POST /api/finish-route (manual Akhiri Sementara / Akhiri Pengiriman)
+      if (req.method === 'POST' && path === '/api/finish-route') {
+        const body = await req.json();
+        const plotId = Number(body.plotting_id);
         const deviceToken = String(body.device_token || '').trim();
-        if (!plottingId) return json({ error: 'Plotting tidak valid.' }, 400);
+        const actors = cleanActorArray(body.actor_names);
 
-        const plot = await db.prepare('SELECT * FROM plottings WHERE id = ?').bind(plottingId).first();
-        if (!plot) return json({ error: 'Plotting tidak ditemukan.' }, 404);
+        const plot = await env.DB.prepare(`SELECT * FROM plottings WHERE id = ?`).bind(plotId).first();
+        if (!plot) return json({ ok: false, error: 'Plotingan tidak ditemukan.' }, 404);
         if (plot.status !== 'dalam_pengiriman') {
-          return json({ error: 'Plotting ini tidak sedang dalam pengiriman.' }, 409);
+          return json({ ok: false, error: 'Plotingan ini tidak sedang dalam pengiriman.' }, 400);
+        }
+        if (!deviceToken || plot.device_token !== deviceToken || !isMemberOfPlot(plot, actors)) {
+          return json({ ok: false, error: 'Akses ditolak: hanya tim pengambil rute yang bisa mengakhiri.' }, 403);
         }
 
-        if (!deviceToken || plot.device_token !== deviceToken) {
-          return json({ error: `Hanya tim ${formatTeam(plot)} dari HP pengambil rute yang bisa mengakhiri pengiriman ini.` }, 403);
-        }
+        const stats = await env.DB.prepare(
+          `SELECT COUNT(*) AS total,
+                  SUM(CASE WHEN status = 'terkirim' THEN 1 ELSE 0 END) AS terkirim
+           FROM items WHERE plotting_id = ?`
+        ).bind(plotId).first();
+        const pendingRow = await env.DB.prepare(
+          `SELECT COUNT(*) AS cnt FROM item_requests WHERE plotting_id = ? AND status = 'pending'`
+        ).bind(plotId).first();
 
-        const row = await db.prepare(`
-          SELECT COUNT(*) AS total_cnt,
-                 SUM(CASE WHEN status = 'terkirim' THEN 1 ELSE 0 END) AS ok_cnt
-          FROM items WHERE plotting_id = ?
-        `).bind(plottingId).first();
+        const total = Number(stats?.total || 0);
+        const terkirim = Number(stats?.terkirim || 0);
+        const pending = Number(pendingRow?.cnt || 0);
 
-        const total = Number((row && row.total_cnt) || 0);
-        const ok = Number((row && row.ok_cnt) || 0);
-        const team = formatTeam(plot);
-        const nextStatus = total > 0 && ok === total ? 'selesai' : 'belum_tuntas';
+        const newStatus = (total > 0 && terkirim === total && pending === 0) ? 'selesai' : 'belum_tuntas';
+        const ts = nowWIB();
 
-        await db.prepare(`
-          UPDATE plottings
-          SET status = ?, device_token = '', waktu_selesai = ?
-          WHERE id = ?
-        `).bind(nextStatus, nowWIB(), plottingId).run();
+        await env.DB.prepare(
+          `UPDATE plottings SET status = ?, waktu_selesai = ?, device_token = '' WHERE id = ?`
+        ).bind(newStatus, ts, plotId).run();
 
-        return json({ ok: true, status: nextStatus, team, ok_cnt: ok, total_cnt: total });
+        return json({
+          ok: true,
+          status: newStatus,
+          waktu_selesai: ts,
+          team: [plot.petugas, plot.petugas_2, plot.petugas_3].filter(Boolean)
+        });
       }
 
-      // Semua endpoint /api/admin/* wajib PIN
-      if (path.startsWith('admin/')) {
-        if (!checkPin(body.pin, env)) {
-          return json({ error: 'PIN Koordinator salah.' }, 401);
-        }
-      }
-
-      if (path === 'admin/verify-pin') return json({ ok: true });
-
-      if (path === 'admin/import-couriers') {
-        const raw = String(body.text || '').trim();
-        if (!raw) return json({ error: 'Daftar nama masih kosong.' }, 400);
-        const lines = raw.split(/\r?\n|,/).map(s => s.trim().replace(/\s+/g, ' ')).filter(Boolean);
-        let added = 0;
-        for (const nama of lines) {
-          const exists = await db.prepare('SELECT id FROM couriers WHERE LOWER(nama) = LOWER(?)').bind(nama).first();
-          if (!exists) {
-            await db.prepare('INSERT INTO couriers (nama, allow_multi, created_at) VALUES (?, 0, ?)').bind(nama, nowWIB()).run();
-            added++;
-          }
-        }
-        return json({ ok: true, added });
-      }
-
-      if (path === 'admin/toggle-multi') {
-        const id = Number(body.id);
-        const allow = Number(body.allow_multi) === 1 ? 1 : 0;
-        await db.prepare('UPDATE couriers SET allow_multi = ? WHERE id = ?').bind(allow, id).run();
-        return json({ ok: true, allow_multi: allow });
-      }
-
-      if (path === 'admin/delete-courier') {
-        const id = Number(body.id);
-        await db.prepare('DELETE FROM couriers WHERE id = ?').bind(id).run();
-        return json({ ok: true });
-      }
-
-      if (path === 'admin/create-plotting') {
-        const namaRute = String(body.nama_rute || '').trim();
-        const area = String(body.area || '').trim();
-        if (!namaRute) return json({ error: 'Nama plotting wajib diisi.' }, 400);
-        const res = await db.prepare(`
-          INSERT INTO plottings (nama_rute, area, status, device_token, created_at)
-          VALUES (?, ?, 'tersedia', '', ?)
-        `).bind(namaRute, area, nowWIB()).run();
-        return json({ ok: true, id: res.meta.last_row_id });
-      }
-
-      if (path === 'admin/add-item') {
-        const plottingId = Number(body.plotting_id);
-        const jenis = body.jenis === 'Lembaga' ? 'Lembaga' : 'Rumah';
+      // POST /api/request-item (pengantar ajukan tujuan tambahan -> ACC Koordinator)
+      if (req.method === 'POST' && path === '/api/request-item') {
+        const body = await req.json();
+        const plotId = Number(body.plotting_id);
+        const deviceToken = String(body.device_token || '').trim();
+        const actors = cleanActorArray(body.actor_names);
+        const jenis = norm(body.jenis) === 'lembaga' ? 'lembaga' : 'rumah';
         const nama = String(body.nama || '').trim();
         const area = String(body.area || '').trim();
-        const noWa = String(body.no_wa || '').trim();
+        const no_wa = String(body.no_wa || '').trim();
         const jumlah = Math.max(1, Number(body.jumlah || 1));
-        if (!plottingId || !nama) return json({ error: 'Plotting dan nama tujuan wajib diisi.' }, 400);
+        const catatan = String(body.catatan || '').trim();
 
-        const maxRow = await db.prepare('SELECT COALESCE(MAX(urutan), 0) AS mx FROM items WHERE plotting_id = ?').bind(plottingId).first();
-        const nextUrutan = Number((maxRow && maxRow.mx) || 0) + 1;
-        const res = await db.prepare(`
-          INSERT INTO items (plotting_id, urutan, jenis, nama, area, no_wa, jumlah, status, locked)
-          VALUES (?, ?, ?, ?, ?, ?, ?, 'belum', 0)
-        `).bind(plottingId, nextUrutan, jenis, nama, area, noWa, jumlah).run();
-        await syncPlotAfterItemChange(db, plottingId);
-        return json({ ok: true, id: res.meta.last_row_id });
-      }
-
-      if (path === 'admin/edit-item') {
-        const id = Number(body.id);
-        const jenis = body.jenis === 'Lembaga' ? 'Lembaga' : 'Rumah';
-        const nama = String(body.nama || '').trim();
-        const area = String(body.area || '').trim();
-        const noWa = String(body.no_wa || '').trim();
-        const jumlah = Math.max(1, Number(body.jumlah || 1));
-        const urutan = Math.max(1, Number(body.urutan || 1));
-        if (!id || !nama) return json({ error: 'Nama tujuan wajib diisi.' }, 400);
-        await db.prepare(`
-          UPDATE items SET urutan = ?, jenis = ?, nama = ?, area = ?, no_wa = ?, jumlah = ? WHERE id = ?
-        `).bind(urutan, jenis, nama, area, noWa, jumlah, id).run();
-        return json({ ok: true });
-      }
-
-      if (path === 'admin/delete-item') {
-        const id = Number(body.id);
-        const item = await db.prepare('SELECT plotting_id FROM items WHERE id = ?').bind(id).first();
-        if (item) {
-          await db.prepare('DELETE FROM items WHERE id = ?').bind(id).run();
-          await syncPlotAfterItemChange(db, item.plotting_id);
+        if (!plotId || !nama) {
+          return json({ ok: false, error: 'Plotingan dan nama tujuan wajib diisi.' }, 400);
         }
-        return json({ ok: true });
+
+        const plot = await env.DB.prepare(`SELECT * FROM plottings WHERE id = ?`).bind(plotId).first();
+        if (!plot || plot.status !== 'dalam_pengiriman') {
+          return json({ ok: false, error: 'Plotingan ini sedang tidak aktif.' }, 403);
+        }
+        if (!deviceToken || plot.device_token !== deviceToken || !isMemberOfPlot(plot, actors)) {
+          return json({ ok: false, error: 'Akses ditolak: hanya pengantar aktif di rute ini yang dapat mengajukan tujuan.' }, 403);
+        }
+
+        const ts = nowWIB();
+        const requestedBy = actors.join(', ');
+        await env.DB.prepare(
+          `INSERT INTO item_requests (plotting_id, jenis, nama, area, no_wa, jumlah, catatan, requested_by, status, created_at)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'pending', ?)`
+        ).bind(plotId, jenis, nama, area, no_wa, jumlah, catatan, requestedBy, ts).run();
+
+        return json({ ok: true, created_at: ts });
       }
 
-      if (path === 'admin/import-csv') {
-        const raw = String(body.csv || '').trim();
-        if (!raw) return json({ error: 'Data CSV / Sheets masih kosong.' }, 400);
-        const lines = raw.split(/\r?\n/).map(l => l.trim()).filter(Boolean);
-        const delimiter = lines[0].includes('\t') ? '\t' : (lines[0].includes(';') && !lines[0].includes(',') ? ';' : ',');
+      // POST /api/cancel-request (pengantar batalkan pengajuan pending miliknya)
+      if (req.method === 'POST' && path === '/api/cancel-request') {
+        const body = await req.json();
+        const reqId = Number(body.id);
+        const deviceToken = String(body.device_token || '').trim();
+        const actors = cleanActorArray(body.actor_names);
 
-        const { results: existingPlots } = await db.prepare('SELECT id, nama_rute FROM plottings').all();
-        const plotMap = {};
-        for (const p of existingPlots || []) plotMap[p.nama_rute.toLowerCase()] = p.id;
+        const rRow = await env.DB.prepare(`SELECT * FROM item_requests WHERE id = ?`).bind(reqId).first();
+        if (!rRow || rRow.status !== 'pending') {
+          return json({ ok: false, error: 'Pengajuan tidak ditemukan atau sudah diproses.' }, 404);
+        }
 
-        let imported = 0;
-        let createdPlots = 0;
-        for (let idx = 0; idx < lines.length; idx++) {
-          const cols = parseDelimitedLine(lines[idx], delimiter);
-          if (cols.length < 3) continue;
-          const col0 = (cols[0] || '').toLowerCase();
-          if (idx === 0 && (col0 === 'plotting' || col0 === 'rute' || col0 === 'nama plotting')) continue;
+        const plot = await env.DB.prepare(`SELECT * FROM plottings WHERE id = ?`).bind(rRow.plotting_id).first();
+        if (!plot || plot.device_token !== deviceToken || !isMemberOfPlot(plot, actors)) {
+          return json({ ok: false, error: 'Akses ditolak.' }, 403);
+        }
 
-          const namaPlot = String(cols[0] || '').trim();
-          const jenis = String(cols[1] || '').trim().toLowerCase().startsWith('lemb') ? 'Lembaga' : 'Rumah';
-          const namaTujuan = String(cols[2] || '').trim();
-          const area = String(cols[3] || '').trim();
-          const noWa = String(cols[4] || '').trim();
-          const jumlah = Math.max(1, Number(String(cols[5] || '1').replace(/[^0-9]/g, '')) || 1);
-          if (!namaPlot || !namaTujuan) continue;
+        await env.DB.prepare(`DELETE FROM item_requests WHERE id = ?`).bind(reqId).run();
+        const autoInfo = await tryAutoFinishPlot(env, rRow.plotting_id);
+        return json({ ok: true, ...autoInfo });
+      }
 
-          let plotId = plotMap[namaPlot.toLowerCase()];
-          if (!plotId) {
-            const pRes = await db.prepare(`
-              INSERT INTO plottings (nama_rute, area, status, device_token, created_at)
-              VALUES (?, ?, 'tersedia', '', ?)
-            `).bind(namaPlot, area, nowWIB()).run();
-            plotId = pRes.meta.last_row_id;
-            plotMap[namaPlot.toLowerCase()] = plotId;
-            createdPlots++;
+      // ===== ADMIN / KOORDINATOR ROUTES =====
+      if (path.startsWith('/api/admin/')) {
+        if (!isAdmin(req, env)) {
+          return json({ ok: false, error: 'PIN Koordinator salah atau kosong.' }, 401);
+        }
+
+        if (req.method === 'POST' && path === '/api/admin/verify') {
+          return json({ ok: true });
+        }
+
+        // Settings
+        if (req.method === 'POST' && path === '/api/admin/settings') {
+          const b = await req.json();
+          for (const key of ['tarif_motor', 'tarif_mobil', 'tarif_ikut']) {
+            if (b[key] !== undefined) {
+              await env.DB.prepare(
+                `INSERT INTO settings (key, value) VALUES (?, ?)
+                 ON CONFLICT(key) DO UPDATE SET value = excluded.value`
+              ).bind(key, String(Math.max(0, Number(b[key] || 0)))).run();
+            }
+          }
+          return json({ ok: true });
+        }
+
+        // Couriers
+        if (req.method === 'POST' && path === '/api/admin/import-couriers') {
+          const b = await req.json();
+          const raw = String(b.text || '');
+          const names = raw.split(/[\r\n,;]+/).map(s => s.trim()).filter(Boolean);
+          const ts = nowWIB();
+          let added = 0;
+          for (const nm of names) {
+            const r = await env.DB.prepare(
+              `INSERT OR IGNORE INTO couriers (nama, allow_multi, created_at) VALUES (?, 0, ?)`
+            ).bind(nm, ts).run();
+            if (r.meta?.changes) added++;
+          }
+          return json({ ok: true, added });
+        }
+
+        if (req.method === 'POST' && path === '/api/admin/toggle-multi') {
+          const b = await req.json();
+          const id = Number(b.id);
+          const allow = b.allow_multi ? 1 : 0;
+          await env.DB.prepare(`UPDATE couriers SET allow_multi = ? WHERE id = ?`).bind(allow, id).run();
+          return json({ ok: true });
+        }
+
+        if (req.method === 'POST' && path === '/api/admin/delete-courier') {
+          const b = await req.json();
+          await env.DB.prepare(`DELETE FROM couriers WHERE id = ?`).bind(Number(b.id)).run();
+          return json({ ok: true });
+        }
+
+        // Plottings
+        if (req.method === 'POST' && path === '/api/admin/create-plotting') {
+          const b = await req.json();
+          const nama = String(b.nama_rute || '').trim();
+          const area = String(b.area || '').trim();
+          if (!nama) return json({ ok: false, error: 'Nama plotingan wajib diisi.' }, 400);
+          await env.DB.prepare(
+            `INSERT INTO plottings (nama_rute, area, status, created_at) VALUES (?, ?, 'tersedia', ?)`
+          ).bind(nama, area, nowWIB()).run();
+          return json({ ok: true });
+        }
+
+        if (req.method === 'POST' && path === '/api/admin/delete-plotting') {
+          const b = await req.json();
+          await env.DB.prepare(`DELETE FROM plottings WHERE id = ?`).bind(Number(b.id)).run();
+          return json({ ok: true });
+        }
+
+        if (req.method === 'POST' && path === '/api/admin/force-release') {
+          const b = await req.json();
+          const id = Number(b.id);
+          const stats = await env.DB.prepare(
+            `SELECT COUNT(*) AS total, SUM(CASE WHEN status = 'terkirim' THEN 1 ELSE 0 END) AS terkirim
+             FROM items WHERE plotting_id = ?`
+          ).bind(id).first();
+          const total = Number(stats?.total || 0);
+          const terkirim = Number(stats?.terkirim || 0);
+          const nextStatus = (total > 0 && terkirim === total) ? 'selesai' : (terkirim > 0 ? 'belum_tuntas' : 'tersedia');
+          await env.DB.prepare(
+            `UPDATE plottings SET status = ?, device_token = '', waktu_selesai = ? WHERE id = ?`
+          ).bind(nextStatus, nowWIB(), id).run();
+          return json({ ok: true, status: nextStatus });
+        }
+
+        // Items CRUD
+        if (req.method === 'POST' && path === '/api/admin/add-item') {
+          const b = await req.json();
+          const plotId = Number(b.plotting_id);
+          const jenis = norm(b.jenis) === 'lembaga' ? 'lembaga' : 'rumah';
+          const nama = String(b.nama || '').trim();
+          const area = String(b.area || '').trim();
+          const no_wa = String(b.no_wa || '').trim();
+          const jumlah = Math.max(1, Number(b.jumlah || 1));
+          const catatan = String(b.catatan || '').trim();
+          if (!plotId || !nama) return json({ ok: false, error: 'Plotingan dan nama tujuan wajib diisi.' }, 400);
+
+          const maxRow = await env.DB.prepare(`SELECT COALESCE(MAX(urutan), 0) AS mx FROM items WHERE plotting_id = ?`).bind(plotId).first();
+          await env.DB.prepare(
+            `INSERT INTO items (plotting_id, urutan, jenis, nama, area, no_wa, jumlah, status, locked, catatan)
+             VALUES (?, ?, ?, ?, ?, ?, ?, 'belum', 0, ?)`
+          ).bind(plotId, Number(maxRow?.mx || 0) + 1, jenis, nama, area, no_wa, jumlah, catatan).run();
+
+          // Jika plotingan tadinya selesai, buka lagi menjadi belum_tuntas
+          await env.DB.prepare(
+            `UPDATE plottings SET status = 'belum_tuntas', waktu_selesai = '' WHERE id = ? AND status = 'selesai'`
+          ).bind(plotId).run();
+
+          return json({ ok: true });
+        }
+
+        if (req.method === 'POST' && path === '/api/admin/edit-item') {
+          const b = await req.json();
+          const id = Number(b.id);
+          const jenis = norm(b.jenis) === 'lembaga' ? 'lembaga' : 'rumah';
+          const nama = String(b.nama || '').trim();
+          const area = String(b.area || '').trim();
+          const no_wa = String(b.no_wa || '').trim();
+          const jumlah = Math.max(1, Number(b.jumlah || 1));
+          const catatan = String(b.catatan || '').trim();
+          if (!id || !nama) return json({ ok: false, error: 'Nama tujuan wajib diisi.' }, 400);
+          await env.DB.prepare(
+            `UPDATE items SET jenis = ?, nama = ?, area = ?, no_wa = ?, jumlah = ?, catatan = ? WHERE id = ?`
+          ).bind(jenis, nama, area, no_wa, jumlah, catatan, id).run();
+          return json({ ok: true });
+        }
+
+        if (req.method === 'POST' && path === '/api/admin/delete-item') {
+          const b = await req.json();
+          const id = Number(b.id);
+          const item = await env.DB.prepare(`SELECT plotting_id FROM items WHERE id = ?`).bind(id).first();
+          await env.DB.prepare(`DELETE FROM items WHERE id = ?`).bind(id).run();
+          if (item?.plotting_id) {
+            await tryAutoFinishPlot(env, item.plotting_id);
+          }
+          return json({ ok: true });
+        }
+
+        if (req.method === 'POST' && path === '/api/admin/unlock-item') {
+          const b = await req.json();
+          const id = Number(b.id);
+          const item = await env.DB.prepare(`SELECT plotting_id FROM items WHERE id = ?`).bind(id).first();
+          await env.DB.prepare(
+            `UPDATE items SET status = 'belum', locked = 0, waktu_update = ?, petugas_nama = '', kendaraan_nama = '' WHERE id = ?`
+          ).bind(nowWIB(), id).run();
+          if (item?.plotting_id) {
+            await env.DB.prepare(
+              `UPDATE plottings SET status = 'belum_tuntas', waktu_selesai = '' WHERE id = ? AND status = 'selesai'`
+            ).bind(item.plotting_id).run();
+          }
+          return json({ ok: true });
+        }
+
+        // Tandai Sudah Diambil Sendiri (sinkron ke plotingan!)
+        if (req.method === 'POST' && path === '/api/admin/mark-picked-up') {
+          const b = await req.json();
+          const id = Number(b.id);
+          const note = String(b.catatan || 'Diambil sendiri').trim();
+          const item = await env.DB.prepare(`SELECT * FROM items WHERE id = ?`).bind(id).first();
+          if (!item) return json({ ok: false, error: 'Tujuan tidak ditemukan.' }, 404);
+
+          const ts = nowWIB();
+          await env.DB.prepare(
+            `UPDATE items
+             SET status = 'terkirim', locked = 1, catatan = ?, petugas_nama = 'Diambil Sendiri (Koor)', kendaraan_nama = '-', waktu_update = ?
+             WHERE id = ?`
+          ).bind(note, ts, id).run();
+
+          const autoInfo = await tryAutoFinishPlot(env, item.plotting_id);
+          return json({ ok: true, waktu_update: ts, ...autoInfo });
+        }
+
+        // ACC / Tolak Pengajuan Tujuan dari Pengantar
+        if (req.method === 'POST' && path === '/api/admin/approve-request') {
+          const b = await req.json();
+          const reqId = Number(b.id);
+          const rRow = await env.DB.prepare(`SELECT * FROM item_requests WHERE id = ?`).bind(reqId).first();
+          if (!rRow || rRow.status !== 'pending') {
+            return json({ ok: false, error: 'Pengajuan tidak ditemukan atau sudah diproses.' }, 404);
           }
 
-          const maxRow = await db.prepare('SELECT COALESCE(MAX(urutan), 0) AS mx FROM items WHERE plotting_id = ?').bind(plotId).first();
-          const nextUrutan = Number((maxRow && maxRow.mx) || 0) + 1;
-          await db.prepare(`
-            INSERT INTO items (plotting_id, urutan, jenis, nama, area, no_wa, jumlah, status, locked)
-            VALUES (?, ?, ?, ?, ?, ?, ?, 'belum', 0)
-          `).bind(plotId, nextUrutan, jenis, namaTujuan, area, noWa, jumlah).run();
-          await syncPlotAfterItemChange(db, plotId);
-          imported++;
+          const jenis = norm(b.jenis || rRow.jenis) === 'lembaga' ? 'lembaga' : 'rumah';
+          const nama = String(b.nama || rRow.nama).trim();
+          const area = String(b.area ?? rRow.area).trim();
+          const no_wa = String(b.no_wa ?? rRow.no_wa).trim();
+          const jumlah = Math.max(1, Number(b.jumlah || rRow.jumlah || 1));
+          const catatan = String(b.catatan ?? rRow.catatan).trim();
+
+          const maxRow = await env.DB.prepare(
+            `SELECT COALESCE(MAX(urutan), 0) AS mx FROM items WHERE plotting_id = ?`
+          ).bind(rRow.plotting_id).first();
+
+          const ts = nowWIB();
+          await env.DB.prepare(
+            `INSERT INTO items (plotting_id, urutan, jenis, nama, area, no_wa, jumlah, status, locked, catatan)
+             VALUES (?, ?, ?, ?, ?, ?, ?, 'belum', 0, ?)`
+          ).bind(rRow.plotting_id, Number(maxRow?.mx || 0) + 1, jenis, nama, area, no_wa, jumlah, catatan).run();
+
+          await env.DB.prepare(
+            `UPDATE item_requests SET status = 'approved', resolved_at = ? WHERE id = ?`
+          ).bind(ts, reqId).run();
+
+          await env.DB.prepare(
+            `UPDATE plottings SET status = 'belum_tuntas', waktu_selesai = '' WHERE id = ? AND status = 'selesai'`
+          ).bind(rRow.plotting_id).run();
+
+          return json({ ok: true });
         }
-        return json({ ok: true, imported, created_plots: createdPlots });
+
+        if (req.method === 'POST' && path === '/api/admin/reject-request') {
+          const b = await req.json();
+          const reqId = Number(b.id);
+          const adminNote = String(b.admin_note || 'Ditolak Koordinator').trim();
+          const rRow = await env.DB.prepare(`SELECT * FROM item_requests WHERE id = ?`).bind(reqId).first();
+          if (!rRow || rRow.status !== 'pending') {
+            return json({ ok: false, error: 'Pengajuan tidak ditemukan atau sudah diproses.' }, 404);
+          }
+
+          const ts = nowWIB();
+          await env.DB.prepare(
+            `UPDATE item_requests SET status = 'rejected', admin_note = ?, resolved_at = ? WHERE id = ?`
+          ).bind(adminNote, ts, reqId).run();
+
+          const autoInfo = await tryAutoFinishPlot(env, rRow.plotting_id);
+          return json({ ok: true, ...autoInfo });
+        }
+
+        // Import CSV / Paste Excel
+        if (req.method === 'POST' && path === '/api/admin/import-csv') {
+          const b = await req.json();
+          const raw = String(b.text || '').trim();
+          if (!raw) return json({ ok: false, error: 'Data CSV kosong.' }, 400);
+
+          const delimiter = detectDelimiter(raw);
+          const lines = raw.split(/\r?\n/).map(l => l.trim()).filter(Boolean);
+          if (lines.length === 0) return json({ ok: false, error: 'Tidak ada baris data.' }, 400);
+
+          const firstCols = parseCSVLine(lines[0], delimiter).map(norm);
+          const hasHeader = firstCols.some(c => c.includes('plotting') || c.includes('rute') || c.includes('nama'));
+          const startIdx = hasHeader ? 1 : 0;
+
+          const existingPlots = (await env.DB.prepare(`SELECT id, nama_rute FROM plottings`).all()).results || [];
+          const plotMap = {};
+          for (const p of existingPlots) plotMap[norm(p.nama_rute)] = p.id;
+
+          let imported = 0;
+          let createdPlots = 0;
+          const ts = nowWIB();
+
+          for (let i = startIdx; i < lines.length; i++) {
+            const cols = parseCSVLine(lines[i], delimiter);
+            const plotName = (cols[0] || '').trim();
+            const jenisRaw = norm(cols[1] || 'rumah');
+            const nama = (cols[2] || '').trim();
+            const area = (cols[3] || '').trim();
+            const no_wa = (cols[4] || '').trim();
+            const jumlah = Math.max(1, Number(cols[5] || 1) || 1);
+
+            if (!plotName || !nama) continue;
+
+            let plotId = plotMap[norm(plotName)];
+            if (!plotId) {
+              const ins = await env.DB.prepare(
+                `INSERT INTO plottings (nama_rute, area, status, created_at) VALUES (?, ?, 'tersedia', ?)`
+              ).bind(plotName, area, ts).run();
+              plotId = ins.meta.last_row_id;
+              plotMap[norm(plotName)] = plotId;
+              createdPlots++;
+            }
+
+            const jenis = jenisRaw.includes('lembaga') ? 'lembaga' : 'rumah';
+            const maxRow = await env.DB.prepare(`SELECT COALESCE(MAX(urutan), 0) AS mx FROM items WHERE plotting_id = ?`).bind(plotId).first();
+            await env.DB.prepare(
+              `INSERT INTO items (plotting_id, urutan, jenis, nama, area, no_wa, jumlah, status, locked)
+               VALUES (?, ?, ?, ?, ?, ?, ?, 'belum', 0)`
+            ).bind(plotId, Number(maxRow?.mx || 0) + 1, jenis, nama, area, no_wa, jumlah).run();
+            imported++;
+          }
+
+          return json({ ok: true, imported, createdPlots });
+        }
+
+        return json({ ok: false, error: 'Endpoint admin tidak ditemukan.' }, 404);
       }
 
-      if (path === 'admin/unlock-item') {
-        const itemId = Number(body.item_id);
-        const item = await db.prepare('SELECT * FROM items WHERE id = ?').bind(itemId).first();
-        if (!item) return json({ error: 'Titik tidak ditemukan.' }, 404);
-        await db.prepare(`
-          UPDATE items SET status = 'belum', locked = 0, catatan = '', petugas_nama = '', kendaraan_nama = '', waktu_update = ''
-          WHERE id = ?
-        `).bind(itemId).run();
-        await syncPlotAfterItemChange(db, item.plotting_id);
-        return json({ ok: true });
-      }
-
-      if (path === 'admin/force-release') {
-        const plottingId = Number(body.plotting_id);
-        await db.prepare(`
-          UPDATE plottings
-          SET status = 'belum_tuntas', device_token = '', waktu_selesai = ?
-          WHERE id = ? AND status = 'dalam_pengiriman'
-        `).bind(nowWIB(), plottingId).run();
-        return json({ ok: true });
-      }
-
-      if (path === 'admin/settings') {
-        await db.prepare(`INSERT OR REPLACE INTO settings (key, value) VALUES ('tarif_motor', ?)`).bind(String(Math.max(0, Number(body.tarif_motor || 0)))).run();
-        await db.prepare(`INSERT OR REPLACE INTO settings (key, value) VALUES ('tarif_mobil', ?)`).bind(String(Math.max(0, Number(body.tarif_mobil || 0)))).run();
-        await db.prepare(`INSERT OR REPLACE INTO settings (key, value) VALUES ('tarif_ikut', ?)`).bind(String(Math.max(0, Number(body.tarif_ikut || 0)))).run();
-        return json({ ok: true });
-      }
-
-      return json({ error: 'Endpoint tidak ditemukan.' }, 404);
+      return json({ ok: false, error: 'Endpoint API tidak ditemukan.' }, 404);
     } catch (err) {
-      return json({ error: err && err.message ? err.message : 'Terjadi kesalahan server.' }, 500);
+      return json({ ok: false, error: String(err?.message || err) }, 500);
     }
   }
 };
