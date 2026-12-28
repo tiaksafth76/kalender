@@ -470,13 +470,12 @@ export default {
           const raw = String(b.text || '');
           const names = raw.split(/[\r\n,;]+/).map(s => s.trim()).filter(Boolean);
           const ts = nowWIB();
-          let added = 0;
-          for (const nm of names) {
-            const r = await env.DB.prepare(
-              `INSERT OR IGNORE INTO couriers (nama, allow_multi, created_at) VALUES (?, 0, ?)`
-            ).bind(nm, ts).run();
-            if (r.meta?.changes) added++;
-          }
+          if (names.length === 0) return json({ ok: true, added: 0 });
+          const stmts = names.map(nm =>
+            env.DB.prepare(`INSERT OR IGNORE INTO couriers (nama, allow_multi, created_at) VALUES (?, 0, ?)`).bind(nm, ts)
+          );
+          const results = await env.DB.batch(stmts);
+          const added = results.reduce((s, r) => s + (r.meta?.changes || 0), 0);
           return json({ ok: true, added });
         }
 
@@ -508,6 +507,20 @@ export default {
         if (req.method === 'POST' && path === '/api/admin/delete-plotting') {
           const b = await req.json();
           await env.DB.prepare(`DELETE FROM plottings WHERE id = ?`).bind(Number(b.id)).run();
+          return json({ ok: true });
+        }
+
+        // Reset bersih seluruh data plotingan, tujuan, dan pengajuan (pengantar & tarif tetap aman)
+        if (req.method === 'POST' && path === '/api/admin/reset-data') {
+          const b = await req.json();
+          if (String(b.confirm || '').trim() !== 'RESET') {
+            return json({ ok: false, error: 'Konfirmasi RESET tidak sesuai.' }, 400);
+          }
+          await env.DB.batch([
+            env.DB.prepare(`DELETE FROM item_requests`),
+            env.DB.prepare(`DELETE FROM items`),
+            env.DB.prepare(`DELETE FROM plottings`)
+          ]);
           return json({ ok: true });
         }
 
@@ -593,7 +606,6 @@ export default {
           return json({ ok: true });
         }
 
-        // Tandai Sudah Diambil Sendiri / Ambil Sebagian (sinkron ke plotingan!)
         if (req.method === 'POST' && path === '/api/admin/mark-picked-up') {
           const b = await req.json();
           const id = Number(b.id);
@@ -615,7 +627,6 @@ export default {
 
           const ts = nowWIB();
 
-          // Pengambilan penuh -> langsung kunci baris asli
           if (reqQty === currentQty) {
             await env.DB.prepare(
               `UPDATE items
@@ -627,11 +638,8 @@ export default {
             return json({ ok: true, split: false, taken: reqQty, remaining: 0, waktu_update: ts, ...autoInfo });
           }
 
-          // Pengambilan sebagian -> potong jumlah baris asli & buat baris riwayat Terkirim baru
           const remaining = currentQty - reqQty;
-          await env.DB.prepare(
-            `UPDATE items SET jumlah = ? WHERE id = ?`
-          ).bind(remaining, id).run();
+          await env.DB.prepare(`UPDATE items SET jumlah = ? WHERE id = ?`).bind(remaining, id).run();
 
           const maxRow = await env.DB.prepare(
             `SELECT COALESCE(MAX(urutan), 0) AS mx FROM items WHERE plotting_id = ?`
@@ -710,6 +718,7 @@ export default {
           return json({ ok: true, ...autoInfo });
         }
 
+        // Import CSV dengan env.DB.batch() agar aman dari batas 50 query D1 Free
         if (req.method === 'POST' && path === '/api/admin/import-csv') {
           const b = await req.json();
           const raw = String(b.text || '').trim();
@@ -723,14 +732,8 @@ export default {
           const hasHeader = firstCols.some(c => c.includes('plotting') || c.includes('rute') || c.includes('nama'));
           const startIdx = hasHeader ? 1 : 0;
 
-          const existingPlots = (await env.DB.prepare(`SELECT id, nama_rute FROM plottings`).all()).results || [];
-          const plotMap = {};
-          for (const p of existingPlots) plotMap[norm(p.nama_rute)] = p.id;
-
-          let imported = 0;
-          let createdPlots = 0;
-          const ts = nowWIB();
-
+          const parsedRows = [];
+          const newPlotSet = new Map();
           for (let i = startIdx; i < lines.length; i++) {
             const cols = parseCSVLine(lines[i], delimiter);
             const plotName = (cols[0] || '').trim();
@@ -739,29 +742,64 @@ export default {
             const area = (cols[3] || '').trim();
             const no_wa = (cols[4] || '').trim();
             const jumlah = Math.max(1, Number(cols[5] || 1) || 1);
-
             if (!plotName || !nama) continue;
-
-            let plotId = plotMap[norm(plotName)];
-            if (!plotId) {
-              const ins = await env.DB.prepare(
-                `INSERT INTO plottings (nama_rute, area, status, created_at) VALUES (?, ?, 'tersedia', ?)`
-              ).bind(plotName, area, ts).run();
-              plotId = ins.meta.last_row_id;
-              plotMap[norm(plotName)] = plotId;
-              createdPlots++;
-            }
-
-            const jenis = jenisRaw.includes('lembaga') ? 'lembaga' : 'rumah';
-            const maxRow = await env.DB.prepare(`SELECT COALESCE(MAX(urutan), 0) AS mx FROM items WHERE plotting_id = ?`).bind(plotId).first();
-            await env.DB.prepare(
-              `INSERT INTO items (plotting_id, urutan, jenis, nama, area, no_wa, jumlah, status, locked)
-               VALUES (?, ?, ?, ?, ?, ?, ?, 'belum', 0)`
-            ).bind(plotId, Number(maxRow?.mx || 0) + 1, jenis, nama, area, no_wa, jumlah).run();
-            imported++;
+            parsedRows.push({
+              plotName,
+              plotKey: norm(plotName),
+              jenis: jenisRaw.includes('lembaga') ? 'lembaga' : 'rumah',
+              nama,
+              area,
+              no_wa,
+              jumlah
+            });
           }
 
-          return json({ ok: true, imported, createdPlots });
+          if (parsedRows.length === 0) {
+            return json({ ok: false, error: 'Tidak ada baris data valid untuk diimpor.' }, 400);
+          }
+
+          const existingPlots = (await env.DB.prepare(`SELECT id, nama_rute FROM plottings`).all()).results || [];
+          const plotMap = {};
+          for (const p of existingPlots) plotMap[norm(p.nama_rute)] = p.id;
+
+          for (const row of parsedRows) {
+            if (!plotMap[row.plotKey] && !newPlotSet.has(row.plotKey)) {
+              newPlotSet.set(row.plotKey, { name: row.plotName, area: row.area });
+            }
+          }
+
+          const ts = nowWIB();
+          let createdPlots = 0;
+          if (newPlotSet.size > 0) {
+            const plotStmts = [...newPlotSet.values()].map(info =>
+              env.DB.prepare(`INSERT INTO plottings (nama_rute, area, status, created_at) VALUES (?, ?, 'tersedia', ?)`)
+                .bind(info.name, info.area, ts)
+            );
+            await env.DB.batch(plotStmts);
+            createdPlots = plotStmts.length;
+
+            const refreshed = (await env.DB.prepare(`SELECT id, nama_rute FROM plottings`).all()).results || [];
+            for (const p of refreshed) plotMap[norm(p.nama_rute)] = p.id;
+          }
+
+          const maxRows = (await env.DB.prepare(
+            `SELECT plotting_id, COALESCE(MAX(urutan), 0) AS mx FROM items GROUP BY plotting_id`
+          ).all()).results || [];
+          const seqMap = {};
+          for (const m of maxRows) seqMap[m.plotting_id] = Number(m.mx || 0);
+
+          const itemStmts = parsedRows.map(row => {
+            const plotId = plotMap[row.plotKey];
+            const nextUrutan = (seqMap[plotId] || 0) + 1;
+            seqMap[plotId] = nextUrutan;
+            return env.DB.prepare(
+              `INSERT INTO items (plotting_id, urutan, jenis, nama, area, no_wa, jumlah, status, locked)
+               VALUES (?, ?, ?, ?, ?, ?, ?, 'belum', 0)`
+            ).bind(plotId, nextUrutan, row.jenis, row.nama, row.area, row.no_wa, row.jumlah);
+          });
+
+          await env.DB.batch(itemStmts);
+          return json({ ok: true, imported: itemStmts.length, createdPlots });
         }
 
         return json({ ok: false, error: 'Endpoint admin tidak ditemukan.' }, 404);
