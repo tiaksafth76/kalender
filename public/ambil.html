@@ -1,0 +1,782 @@
+<!doctype html>
+<html lang="id">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Loket Pengambilan — Kalender 2027</title>
+  <style>
+    :root {
+      --bg: #f6f7f9;
+      --card: #ffffff;
+      --ink: #111827;
+      --muted: #6b7280;
+      --line: #e5e7eb;
+      --brand: #0f766e;
+      --brand-dark: #115e59;
+      --brand-soft: #ccfbf1;
+      --ok: #15803d;
+      --ok-soft: #dcfce7;
+      --warn: #b45309;
+      --warn-soft: #fef3c7;
+      --bad: #b91c1c;
+      --bad-soft: #fee2e2;
+      --info: #1d4ed8;
+      --info-soft: #dbeafe;
+      --radius: 14px;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      background: var(--bg);
+      color: var(--ink);
+      line-height: 1.45;
+    }
+    .wrap { max-width: 760px; margin: 0 auto; padding: 14px 14px 70px; }
+    header {
+      display: flex; align-items: center; justify-content: space-between;
+      gap: 10px; padding: 6px 0 12px;
+    }
+    .brand-title { font-size: 17px; font-weight: 800; letter-spacing: -0.02em; }
+    .brand-sub { font-size: 12px; color: var(--muted); display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+    .btn-link {
+      background: #fff; border: 1px solid var(--line); color: var(--ink);
+      padding: 8px 11px; border-radius: 10px; font-size: 12.5px; font-weight: 700;
+      cursor: pointer; text-decoration: none; white-space: nowrap;
+    }
+    .card {
+      background: var(--card); border: 1px solid var(--line);
+      border-radius: var(--radius); padding: 15px; margin-bottom: 12px;
+      box-shadow: 0 1px 2px rgba(0,0,0,0.03);
+    }
+    h2 { margin: 0 0 8px; font-size: 16px; }
+    label { display: block; font-size: 12px; font-weight: 600; color: var(--muted); margin: 8px 0 4px; }
+    input, select, textarea {
+      width: 100%; padding: 10px 12px; border: 1px solid var(--line);
+      border-radius: 10px; font-size: 14px; background: #fff; color: var(--ink);
+    }
+    .grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+    @media (max-width: 520px) { .grid2 { grid-template-columns: 1fr; } }
+    .tabs {
+      display: flex; gap: 6px; overflow-x: auto; padding-bottom: 4px; margin-bottom: 10px;
+      -webkit-overflow-scrolling: touch;
+    }
+    .tab-btn {
+      flex: 0 0 auto; padding: 9px 12px; border-radius: 10px; border: 1px solid var(--line);
+      background: #fff; font-size: 13px; font-weight: 700; cursor: pointer; white-space: nowrap;
+    }
+    .tab-btn.active { background: var(--brand); color: #fff; border-color: var(--brand); }
+    .kpi-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin-bottom: 8px; }
+    .kpi { border: 1px solid var(--line); border-radius: 12px; padding: 9px; text-align: center; background: #fff; }
+    .kpi-num { font-size: 20px; font-weight: 900; }
+    .kpi-lbl { font-size: 10.5px; color: var(--muted); font-weight: 700; text-transform: uppercase; }
+    .progress { height: 8px; background: #e5e7eb; border-radius: 999px; overflow: hidden; }
+    .progress > div { height: 100%; background: var(--ok); transition: width .2s ease; }
+    .sisa-bar {
+      margin-top: 8px; padding: 7px 10px; border-radius: 10px;
+      background: #fffbeb; border: 1px solid #fde68a; color: #92400e;
+      font-size: 12px; font-weight: 700;
+    }
+    .chips { display: flex; gap: 6px; flex-wrap: wrap; margin-bottom: 8px; }
+    .chip {
+      padding: 6px 11px; border-radius: 999px; border: 1px solid var(--line);
+      background: #fff; font-size: 12px; font-weight: 700; cursor: pointer;
+    }
+    .chip.active { background: var(--ink); color: #fff; border-color: var(--ink); }
+    .btn {
+      display: inline-flex; align-items: center; justify-content: center; gap: 5px;
+      padding: 10px 12px; border-radius: 10px; border: 1px solid transparent;
+      font-size: 13px; font-weight: 700; cursor: pointer; text-decoration: none;
+    }
+    .btn-primary { background: var(--brand); color: #fff; }
+    .btn-ok { background: var(--ok); color: #fff; }
+    .btn-warn { background: var(--warn); color: #fff; }
+    .btn-danger { background: var(--bad); color: #fff; }
+    .btn-ghost { background: #fff; border-color: var(--line); color: var(--ink); }
+    .btn-sm { padding: 6px 10px; font-size: 12px; border-radius: 8px; }
+    .btn:disabled { opacity: 0.45; cursor: not-allowed; }
+    .row {
+      border: 1px solid var(--line); border-radius: 12px; padding: 12px;
+      margin-bottom: 8px; background: #fff;
+      display: flex; flex-direction: column; gap: 8px;
+    }
+    .row.done { background: #f8fafc; border-color: #d1fae5; }
+    .row.partial { background: #fffbeb; border-color: #fde68a; }
+    .row-top { display: flex; justify-content: space-between; align-items: flex-start; gap: 10px; }
+    .row-main { min-width: 0; flex: 1; }
+    .row-name { font-size: 14.5px; font-weight: 800; word-break: break-word; }
+    .meta { font-size: 12px; color: var(--muted); margin-top: 2px; }
+    .badges { display: flex; gap: 5px; flex-wrap: wrap; margin-top: 5px; }
+    .badge {
+      display: inline-block; padding: 2px 8px; border-radius: 999px;
+      font-size: 11px; font-weight: 700; white-space: nowrap;
+    }
+    .b-ok { background: var(--ok-soft); color: var(--ok); }
+    .b-warn { background: var(--warn-soft); color: var(--warn); }
+    .b-bad { background: var(--bad-soft); color: var(--bad); }
+    .b-info { background: var(--info-soft); color: var(--info); }
+    .b-admin { background: #f3e8ff; color: #6b21a8; }
+    .b-gray { background: #f3f4f6; color: #374151; }
+    .row-actions { display: flex; gap: 6px; flex-wrap: wrap; align-items: center; }
+    .alert { padding: 10px 12px; border-radius: 10px; font-size: 13px; margin-bottom: 10px; }
+    .alert-err { background: var(--bad-soft); color: var(--bad); }
+    .alert-ok { background: var(--ok-soft); color: var(--ok); }
+    .alert-warn { background: var(--warn-soft); color: var(--warn); }
+    .hidden { display: none !important; }
+    .modal-bg {
+      position: fixed; inset: 0; background: rgba(0,0,0,0.45);
+      display: flex; align-items: center; justify-content: center; padding: 16px; z-index: 99;
+    }
+    .modal { width: 100%; max-width: 440px; max-height: 90vh; overflow-y: auto; }
+    .sync-dot { font-size: 11px; color: var(--muted); }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <header>
+      <div>
+        <div class="brand-title">Loket Pengambilan</div>
+        <div class="brand-sub">
+          <span id="petugasLabel">Akses Khusus Panitia</span>
+          <span id="roleBadge" class="badge b-admin hidden">Koordinator</span>
+        </div>
+      </div>
+      <div style="display:flex; gap:6px;">
+        <a class="btn-link" href="/index.html">Beranda</a>
+        <button id="btnLogout" class="btn-link hidden" type="button">Keluar</button>
+      </div>
+    </header>
+
+    <div id="toast" class="alert hidden"></div>
+
+    <!-- LOGIN PIN LOKET / KOORDINATOR -->
+    <section id="secLogin" class="card">
+      <h2>Masuk Loket Pengambilan</h2>
+      <div class="meta" style="margin-bottom:10px;">
+        Masukkan <b>PIN Loket</b> untuk Petugas Jaga, atau <b>PIN Koordinator</b> untuk akses koreksi penuh (Edit / Hapus / Status Bayar).
+      </div>
+      <label for="inPetugas">Nama Petugas Jaga</label>
+      <input id="inPetugas" placeholder="Contoh: Ibnu / Zahro" autocomplete="name" />
+      <label for="inPin">PIN Loket / Koordinator</label>
+      <input id="inPin" type="password" inputmode="numeric" placeholder="Masukkan PIN" />
+      <button id="btnLogin" class="btn btn-primary" style="width:100%; margin-top:12px;" type="button">
+        Masuk Loket
+      </button>
+    </section>
+
+    <!-- MAIN LOKET -->
+    <section id="secMain" class="hidden">
+      <div class="tabs" id="catTabs">
+        <button class="tab-btn active" data-cat="santri_putra" type="button">Santri Putra</button>
+        <button class="tab-btn" data-cat="santri_putri" type="button">Santri Putri</button>
+        <button class="tab-btn" data-cat="smp" type="button">SMP</button>
+        <button class="tab-btn" data-cat="po" type="button">PO</button>
+        <button class="tab-btn" data-cat="sisa_bebas" type="button">Sisa Bebas</button>
+      </div>
+
+      <div class="card">
+        <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; margin-bottom:8px;">
+          <h2 id="catTitle" style="margin:0;">Santri Putra</h2>
+          <div style="display:flex; align-items:center; gap:8px;">
+            <span class="sync-dot" id="syncTime">-</span>
+            <button id="btnRefresh" class="btn btn-ghost btn-sm" type="button">Refresh</button>
+          </div>
+        </div>
+        <div class="kpi-grid">
+          <div class="kpi"><div class="kpi-num" id="kpiTotal">0</div><div class="kpi-lbl">Total pcs</div></div>
+          <div class="kpi"><div class="kpi-num" style="color:var(--ok);" id="kpiDone">0</div><div class="kpi-lbl">Diambil</div></div>
+          <div class="kpi"><div class="kpi-num" style="color:var(--warn);" id="kpiBelum">0</div><div class="kpi-lbl">Sisa</div></div>
+        </div>
+        <div class="progress"><div id="progBar" style="width:0%"></div></div>
+        <div id="sisaInfoBar" class="sisa-bar hidden"></div>
+      </div>
+
+      <div class="card" style="padding:12px 15px;">
+        <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; margin-bottom:8px; flex-wrap:wrap;">
+          <div class="chips" id="filterChips" style="margin:0;">
+            <button class="chip active" data-f="all" type="button">Semua</button>
+            <button class="chip" data-f="belum" type="button">Belum</button>
+            <button class="chip" data-f="sebagian" type="button">Sebagian</button>
+            <button class="chip" data-f="diambil" type="button">Diambil</button>
+            <button class="chip hidden" id="chipBelumLunas" data-f="belum_lunas" type="button">Belum Lunas</button>
+          </div>
+          <button id="btnOpenAdd" class="btn btn-primary btn-sm" type="button">+ Tambah</button>
+        </div>
+        <input id="inSearch" placeholder="Cari nama, kamar, kelas, atau kode pesanan..." />
+        <div class="meta" id="resultCount" style="margin-top:6px;"></div>
+      </div>
+
+      <div id="listWrap"></div>
+    </section>
+  </div>
+
+  <!-- MODAL TAMBAH / EDIT -->
+  <div id="modalForm" class="modal-bg hidden">
+    <div class="card modal">
+      <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:6px;">
+        <h2 id="formTitle" style="margin:0;">Tambah Data Pengambilan</h2>
+        <button id="btnCloseForm" class="btn btn-ghost btn-sm" type="button">Tutup</button>
+      </div>
+      <div id="formKatWrap">
+        <label for="fKat">Kategori</label>
+        <select id="fKat">
+          <option value="santri_putra">Santri Putra</option>
+          <option value="santri_putri">Santri Putri</option>
+          <option value="smp">SMP</option>
+          <option value="po">PO</option>
+          <option value="sisa_bebas">Sisa Bebas</option>
+        </select>
+      </div>
+      <label for="fNama">Nama Lengkap</label>
+      <input id="fNama" placeholder="Nama santri / siswa / pemesan" />
+      <div class="grid2">
+        <div>
+          <label for="fKelompok">Kamar / Kelas / No. HP</label>
+          <input id="fKelompok" placeholder="Contoh: Al-Falah 2 / 8A" />
+        </div>
+        <div>
+          <label for="fJumlah">Jumlah (pcs)</label>
+          <input id="fJumlah" type="number" min="1" value="1" />
+        </div>
+      </div>
+      <div id="fPayWrap">
+        <label for="fPay">Status Bayar</label>
+        <select id="fPay">
+          <option value="lunas">Lunas</option>
+          <option value="belum_lunas">Belum Lunas</option>
+          <option value="cod">Bayar di Tempat (COD)</option>
+        </select>
+      </div>
+      <label for="fCatatan">Catatan (opsional)</label>
+      <input id="fCatatan" placeholder="Contoh: Titip teman / pembeli langsung" />
+      <div id="fOverrideWrap" class="hidden" style="margin-top:10px;">
+        <label style="display:flex; align-items:center; gap:8px; margin:0; cursor:pointer; color:var(--warn);">
+          <input id="fOverride" type="checkbox" style="width:auto;" />
+          <span>Override batas kuota Sisa Bebas (khusus Koordinator)</span>
+        </label>
+      </div>
+      <div style="display:flex; gap:8px; margin-top:14px;">
+        <button id="btnSaveForm" class="btn btn-primary" style="flex:1;" type="button">Simpan</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- MODAL AMBIL SEBAGIAN -->
+  <div id="modalPartial" class="modal-bg hidden">
+    <div class="card modal">
+      <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:6px;">
+        <h2 style="margin:0;">Ambil Sebagian</h2>
+        <button id="btnClosePartial" class="btn btn-ghost btn-sm" type="button">Tutup</button>
+      </div>
+      <div id="partialDesc" class="meta" style="margin-bottom:8px;"></div>
+      <label for="pQty">Jumlah yang diambil sekarang (pcs)</label>
+      <input id="pQty" type="number" min="1" value="1" />
+      <div style="display:flex; gap:8px; margin-top:14px;">
+        <button id="btnSavePartial" class="btn btn-warn" style="flex:1;" type="button">Catat Pengambilan</button>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    const LS_PETUGAS = 'kalender_loket_petugas';
+    const LS_PIN = 'kalender_loket_pin';
+
+    const CAT_LABELS = {
+      santri_putra: 'Santri Putra',
+      santri_putri: 'Santri Putri',
+      smp: 'SMP',
+      po: 'PO (Pre-Order)',
+      sisa_bebas: 'Sisa Bebas'
+    };
+
+    const state = {
+      petugas: localStorage.getItem(LS_PETUGAS) || '',
+      pin: localStorage.getItem(LS_PIN) || '',
+      role: 'petugas',
+      cat: 'santri_putra',
+      filter: 'all',
+      search: '',
+      cache: {},      // kategori -> { items: [], fetchedAt: Date }
+      sisaInfo: null, // { pool_total, po_total, sisa_used, remaining }
+      busyId: null,
+      editId: null,
+      partialItem: null
+    };
+
+    const $ = (id) => document.getElementById(id);
+
+    function esc(s) {
+      return String(s == null ? '' : s)
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;')
+        .replace(/'/g, '&#39;');
+    }
+
+    function fmtWib(iso) {
+      if (!iso) return '-';
+      const d = new Date(iso);
+      if (isNaN(d.getTime())) return '-';
+      return new Intl.DateTimeFormat('id-ID', {
+        timeZone: 'Asia/Jakarta',
+        day: '2-digit',
+        month: 'short',
+        hour: '2-digit',
+        minute: '2-digit'
+      }).format(d) + ' WIB';
+    }
+
+    function showToast(msg, type = 'ok') {
+      const el = $('toast');
+      el.className = 'alert ' + (type === 'err' ? 'alert-err' : type === 'warn' ? 'alert-warn' : 'alert-ok');
+      el.textContent = msg;
+      el.classList.remove('hidden');
+      clearTimeout(showToast._t);
+      showToast._t = setTimeout(() => el.classList.add('hidden'), 4200);
+    }
+
+    async function api(path, opts = {}) {
+      const headers = Object.assign({
+        'Content-Type': 'application/json',
+        'X-Loket-Pin': state.pin
+      }, opts.headers || {});
+      const res = await fetch(path, Object.assign({}, opts, { headers }));
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        const err = new Error(data.error || ('Gagal (' + res.status + ')'));
+        err.status = res.status;
+        err.data = data;
+        throw err;
+      }
+      return data;
+    }
+
+    function setLoggedIn(on) {
+      $('secLogin').classList.toggle('hidden', on);
+      $('secMain').classList.toggle('hidden', !on);
+      $('btnLogout').classList.toggle('hidden', !on);
+      $('petugasLabel').textContent = on ? ('Petugas: ' + state.petugas) : 'Akses Khusus Panitia';
+      $('roleBadge').classList.toggle('hidden', !(on && state.role === 'admin'));
+    }
+
+    function updateItemInCache(cat, updatedItem) {
+      const entry = state.cache[cat];
+      if (!entry || !updatedItem) return;
+      const idx = entry.items.findIndex(x => x.id === updatedItem.id);
+      if (idx >= 0) entry.items[idx] = updatedItem;
+      else entry.items.unshift(updatedItem);
+    }
+
+    async function loadCategory(cat, force = false) {
+      if (!force && state.cache[cat]) {
+        renderAll();
+        return;
+      }
+      $('listWrap').innerHTML = '<div class="card meta" style="text-align:center;">Memuat data ' + esc(CAT_LABELS[cat]) + '...</div>';
+      try {
+        const data = await api('/api/pickups?kategori=' + encodeURIComponent(cat));
+        if (data.role) state.role = data.role;
+        if (data.sisa_info) state.sisaInfo = data.sisa_info;
+        setLoggedIn(true);
+        state.cache[cat] = {
+          items: Array.isArray(data.items) ? data.items : [],
+          fetchedAt: new Date()
+        };
+        renderAll();
+      } catch (e) {
+        if (e.status === 401) {
+          logout();
+          showToast('PIN tidak valid. Silakan masuk ulang.', 'err');
+          return;
+        }
+        $('listWrap').innerHTML = '<div class="card alert alert-err">' + esc(e.message) + '</div>';
+      }
+    }
+
+    function renderAll() {
+      const cat = state.cat;
+      const isAdmin = state.role === 'admin';
+      $('catTitle').textContent = CAT_LABELS[cat] || cat;
+      document.querySelectorAll('#catTabs .tab-btn').forEach(b => {
+        b.classList.toggle('active', b.dataset.cat === cat);
+      });
+      $('chipBelumLunas').classList.toggle('hidden', cat !== 'po');
+      if (cat !== 'po' && state.filter === 'belum_lunas') state.filter = 'all';
+      document.querySelectorAll('#filterChips .chip').forEach(c => {
+        c.classList.toggle('active', c.dataset.f === state.filter);
+      });
+
+      const entry = state.cache[cat];
+      if (!entry) return;
+      $('syncTime').textContent = 'Sync ' + new Intl.DateTimeFormat('id-ID', {
+        timeZone: 'Asia/Jakarta', hour: '2-digit', minute: '2-digit'
+      }).format(entry.fetchedAt) + ' WIB';
+
+      const items = entry.items;
+      let total = 0, done = 0;
+      for (const it of items) {
+        const j = Math.max(1, Number(it.jumlah) || 1);
+        const qd = Math.min(j, Math.max(0, Number(it.qty_diambil) || (it.status === 'diambil' ? j : 0)));
+        total += j;
+        done += qd;
+      }
+      const sisa = Math.max(0, total - done);
+      const pct = total > 0 ? Math.round((done / total) * 100) : 0;
+
+      $('kpiTotal').textContent = total;
+      $('kpiDone').textContent = done;
+      $('kpiBelum').textContent = sisa;
+      $('progBar').style.width = pct + '%';
+
+      const sisaBar = $('sisaInfoBar');
+      if ((cat === 'sisa_bebas' || cat === 'po') && state.sisaInfo) {
+        const si = state.sisaInfo;
+        sisaBar.textContent = `Kuota Pre-Order/Sisa: ${si.pool_total} pcs • Terpesan PO: ${si.po_total} pcs • Tercatat Sisa Bebas: ${si.sisa_used} pcs • Sisa Kuota Bebas: ${si.remaining} pcs`;
+        sisaBar.classList.remove('hidden');
+      } else {
+        sisaBar.classList.add('hidden');
+      }
+
+      const q = state.search.trim().toLowerCase();
+      const filtered = items.filter(it => {
+        if (state.filter === 'belum' && it.status !== 'belum') return false;
+        if (state.filter === 'sebagian' && it.status !== 'sebagian') return false;
+        if (state.filter === 'diambil' && it.status !== 'diambil') return false;
+        if (state.filter === 'belum_lunas' && it.payment_status !== 'belum_lunas') return false;
+        if (!q) return true;
+        return [it.nama, it.kelompok, it.catatan, it.external_ref].join(' ').toLowerCase().includes(q);
+      });
+
+      $('resultCount').textContent = 'Menampilkan ' + filtered.length + ' dari ' + items.length + ' data';
+
+      if (!filtered.length) {
+        $('listWrap').innerHTML = '<div class="card meta" style="text-align:center;">Belum ada data yang cocok.</div>';
+        return;
+      }
+
+      const maxShow = 250;
+      let html = filtered.slice(0, maxShow).map(it => {
+        const jumlah = Math.max(1, Number(it.jumlah) || 1);
+        const qd = Math.min(jumlah, Math.max(0, Number(it.qty_diambil) || (it.status === 'diambil' ? jumlah : 0)));
+        const rem = Math.max(0, jumlah - qd);
+        const isDone = it.status === 'diambil';
+        const isPartial = it.status === 'sebagian';
+        const isBusy = state.busyId === it.id;
+
+        const statusBadge = isDone
+          ? '<span class="badge b-ok">Diambil</span>'
+          : isPartial
+            ? `<span class="badge b-warn">Sebagian (${qd}/${jumlah})</span>`
+            : '<span class="badge b-warn">Belum</span>';
+
+        const payBadge = it.payment_status === 'belum_lunas'
+          ? '<span class="badge b-bad">Belum Lunas</span>'
+          : it.payment_status === 'cod'
+            ? '<span class="badge b-warn">COD</span>'
+            : '';
+
+        const srcBadge = it.source === 'web_po'
+          ? `<span class="badge b-info">Web PO${it.external_ref ? ' #' + esc(it.external_ref) : ''}</span>`
+          : '';
+
+        return `
+          <div class="row ${isDone ? 'done' : isPartial ? 'partial' : ''}">
+            <div class="row-top">
+              <div class="row-main">
+                <div class="row-name">${esc(it.nama)}</div>
+                <div class="meta">${esc(it.kelompok || '-')}${it.catatan ? ' • ' + esc(it.catatan) : ''}</div>
+                <div class="badges">
+                  <span class="badge b-gray">${jumlah} pcs</span>
+                  ${statusBadge}
+                  ${payBadge}
+                  ${srcBadge}
+                </div>
+                ${(isDone || isPartial) ? `<div class="meta" style="margin-top:4px;">Oleh: <b>${esc(it.diambil_oleh || '-')}</b> • ${esc(fmtWib(it.diambil_at))}</div>` : ''}
+              </div>
+            </div>
+            <div class="row-actions">
+              ${!isDone
+                ? `<button class="btn btn-ok btn-sm" data-act="ambil" data-id="${it.id}" ${isBusy ? 'disabled' : ''} type="button">${isPartial ? 'Ambil Sisa (' + rem + ')' : 'Ambil'}</button>`
+                : ''
+              }
+              ${(!isDone && rem > 1)
+                ? `<button class="btn btn-warn btn-sm" data-act="sebagian" data-id="${it.id}" ${isBusy ? 'disabled' : ''} type="button">Sebagian</button>`
+                : ''
+              }
+              ${(isDone || isPartial)
+                ? `<button class="btn btn-ghost btn-sm" data-act="batal" data-id="${it.id}" ${isBusy ? 'disabled' : ''} type="button">Batal</button>`
+                : ''
+              }
+              ${isAdmin
+                ? `<button class="btn btn-ghost btn-sm" data-act="edit" data-id="${it.id}" ${isBusy ? 'disabled' : ''} type="button">Edit</button>
+                   <button class="btn btn-danger btn-sm" data-act="hapus" data-id="${it.id}" ${isBusy ? 'disabled' : ''} type="button">Hapus</button>`
+                : ''
+              }
+            </div>
+          </div>
+        `;
+      }).join('');
+
+      if (filtered.length > maxShow) {
+        html += `<div class="card meta" style="text-align:center;">Menampilkan ${maxShow} data pertama. Gunakan pencarian untuk menyaring sisanya.</div>`;
+      }
+      $('listWrap').innerHTML = html;
+    }
+
+    async function callMark(item, action, qtyAdd = 0) {
+      const expectedQty = Number(item.qty_diambil) || 0;
+      state.busyId = item.id;
+      renderAll();
+      try {
+        const data = await api('/api/pickups/mark', {
+          method: 'POST',
+          body: JSON.stringify({
+            id: item.id,
+            action,
+            qty_add: qtyAdd,
+            expected_qty_diambil: expectedQty,
+            petugas: state.petugas
+          })
+        });
+        updateItemInCache(state.cat, data.item);
+        const msg = action === 'ambil'
+          ? ('Ditandai diambil: ' + item.nama)
+          : action === 'sebagian'
+            ? (`Diambil +${qtyAdd} pcs untuk ${item.nama}`)
+            : ('Status dibatalkan: ' + item.nama);
+        showToast(msg);
+      } catch (e) {
+        if (e.status === 409 && e.data && e.data.item) {
+          updateItemInCache(state.cat, e.data.item);
+        }
+        showToast(e.message, 'err');
+      } finally {
+        state.busyId = null;
+        renderAll();
+      }
+    }
+
+    function openFormAdd() {
+      state.editId = null;
+      $('formTitle').textContent = 'Tambah Data Pengambilan';
+      $('formKatWrap').classList.remove('hidden');
+      $('fKat').value = state.cat;
+      $('fNama').value = '';
+      $('fKelompok').value = '';
+      $('fJumlah').value = '1';
+      $('fPay').value = 'lunas';
+      $('fCatatan').value = '';
+      $('fOverride').checked = false;
+      toggleFormExtras();
+      $('modalForm').classList.remove('hidden');
+    }
+
+    function openFormEdit(item) {
+      state.editId = item.id;
+      $('formTitle').textContent = 'Edit Data (Koordinator)';
+      $('formKatWrap').classList.add('hidden');
+      $('fKat').value = item.kategori;
+      $('fNama').value = item.nama || '';
+      $('fKelompok').value = item.kelompok || '';
+      $('fJumlah').value = String(item.jumlah || 1);
+      $('fPay').value = item.payment_status || 'lunas';
+      $('fCatatan').value = item.catatan || '';
+      $('fOverride').checked = false;
+      toggleFormExtras();
+      $('modalForm').classList.remove('hidden');
+    }
+
+    function toggleFormExtras() {
+      const kat = $('fKat').value;
+      $('fPayWrap').classList.toggle('hidden', !['po', 'sisa_bebas'].includes(kat));
+      $('fOverrideWrap').classList.toggle('hidden', !(state.role === 'admin' && kat === 'sisa_bebas' && !state.editId));
+    }
+
+    function logout() {
+      state.pin = '';
+      state.role = 'petugas';
+      state.cache = {};
+      state.sisaInfo = null;
+      localStorage.removeItem(LS_PIN);
+      $('inPin').value = '';
+      setLoggedIn(false);
+    }
+
+    // Listeners
+    $('btnLogin').addEventListener('click', async () => {
+      const petugas = $('inPetugas').value.trim();
+      const pin = $('inPin').value.trim();
+      if (!petugas) return showToast('Isi nama petugas jaga dulu.', 'warn');
+      if (!pin) return showToast('Masukkan PIN.', 'warn');
+      state.petugas = petugas;
+      state.pin = pin;
+      $('btnLogin').disabled = true;
+      try {
+        const data = await api('/api/pickups?kategori=' + encodeURIComponent(state.cat));
+        state.role = data.role || 'petugas';
+        if (data.sisa_info) state.sisaInfo = data.sisa_info;
+        localStorage.setItem(LS_PETUGAS, petugas);
+        localStorage.setItem(LS_PIN, pin);
+        state.cache[state.cat] = {
+          items: Array.isArray(data.items) ? data.items : [],
+          fetchedAt: new Date()
+        };
+        setLoggedIn(true);
+        renderAll();
+      } catch (e) {
+        state.pin = '';
+        showToast(e.status === 401 ? 'PIN salah.' : e.message, 'err');
+      } finally {
+        $('btnLogin').disabled = false;
+      }
+    });
+
+    $('inPin').addEventListener('keydown', (e) => { if (e.key === 'Enter') $('btnLogin').click(); });
+    $('btnLogout').addEventListener('click', logout);
+
+    $('catTabs').addEventListener('click', (e) => {
+      const b = e.target.closest('button[data-cat]');
+      if (!b) return;
+      state.cat = b.dataset.cat;
+      loadCategory(state.cat, false);
+    });
+
+    $('btnRefresh').addEventListener('click', () => loadCategory(state.cat, true));
+
+    $('filterChips').addEventListener('click', (e) => {
+      const c = e.target.closest('button[data-f]');
+      if (!c) return;
+      state.filter = c.dataset.f;
+      renderAll();
+    });
+
+    $('inSearch').addEventListener('input', (e) => {
+      state.search = e.target.value;
+      renderAll();
+    });
+
+    $('listWrap').addEventListener('click', async (e) => {
+      const b = e.target.closest('button[data-act]');
+      if (!b) return;
+      const id = Number(b.dataset.id);
+      const act = b.dataset.act;
+      const entry = state.cache[state.cat];
+      const item = entry ? entry.items.find(x => x.id === id) : null;
+      if (!item) return;
+
+      if (act === 'ambil') {
+        if (item.payment_status === 'belum_lunas') {
+          if (!confirm('Status pesanan "' + item.nama + '" masih Belum Lunas. Yakin tetap diserahkan?')) return;
+        }
+        return callMark(item, 'ambil');
+      }
+      if (act === 'sebagian') {
+        if (item.payment_status === 'belum_lunas') {
+          if (!confirm('Status pesanan "' + item.nama + '" masih Belum Lunas. Yakin tetap diserahkan sebagian?')) return;
+        }
+        const rem = Math.max(1, (Number(item.jumlah) || 1) - (Number(item.qty_diambil) || 0));
+        state.partialItem = item;
+        $('partialDesc').textContent = `${item.nama} — Total ${item.jumlah} pcs, sudah diambil ${item.qty_diambil || 0} pcs, sisa ${rem} pcs.`;
+        $('pQty').value = '1';
+        $('pQty').max = String(rem);
+        $('modalPartial').classList.remove('hidden');
+        return;
+      }
+      if (act === 'batal') {
+        if (!confirm('Batalkan semua status pengambilan untuk "' + item.nama + '"?')) return;
+        return callMark(item, 'batal');
+      }
+      if (act === 'edit') {
+        return openFormEdit(item);
+      }
+      if (act === 'hapus') {
+        if (!confirm('Hapus permanen data "' + item.nama + '" (' + item.jumlah + ' pcs)?')) return;
+        state.busyId = id;
+        renderAll();
+        try {
+          const data = await api('/api/pickups/delete', {
+            method: 'POST',
+            body: JSON.stringify({ id })
+          });
+          entry.items = entry.items.filter(x => x.id !== id);
+          if (data.sisa_info) state.sisaInfo = data.sisa_info;
+          showToast('Data dihapus: ' + item.nama);
+        } catch (err) {
+          showToast(err.message, 'err');
+        } finally {
+          state.busyId = null;
+          renderAll();
+        }
+      }
+    });
+
+    // Modal tambah / edit
+    $('btnOpenAdd').addEventListener('click', openFormAdd);
+    $('fKat').addEventListener('change', toggleFormExtras);
+    $('btnCloseForm').addEventListener('click', () => $('modalForm').classList.add('hidden'));
+    $('btnSaveForm').addEventListener('click', async () => {
+      const kategori = $('fKat').value;
+      const nama = $('fNama').value.trim();
+      const kelompok = $('fKelompok').value.trim();
+      const jumlah = Math.max(1, Number($('fJumlah').value) || 1);
+      const payment_status = ['po', 'sisa_bebas'].includes(kategori) ? $('fPay').value : 'lunas';
+      const catatan = $('fCatatan').value.trim();
+      const override = $('fOverride').checked;
+      if (!nama) return showToast('Nama wajib diisi.', 'warn');
+
+      $('btnSaveForm').disabled = true;
+      try {
+        if (state.editId) {
+          const data = await api('/api/pickups/edit', {
+            method: 'POST',
+            body: JSON.stringify({ id: state.editId, nama, kelompok, jumlah, payment_status, catatan })
+          });
+          updateItemInCache(state.cat, data.item);
+          if (data.sisa_info) state.sisaInfo = data.sisa_info;
+          showToast('Data diperbarui: ' + nama);
+        } else {
+          const data = await api('/api/pickups/add', {
+            method: 'POST',
+            body: JSON.stringify({ kategori, nama, kelompok, jumlah, payment_status, catatan, override })
+          });
+          if (data.sisa_info) state.sisaInfo = data.sisa_info;
+          if (state.cache[kategori] && data.item) state.cache[kategori].items.unshift(data.item);
+          showToast('Data ditambahkan: ' + nama);
+          if (state.cat !== kategori) {
+            state.cat = kategori;
+            $('modalForm').classList.add('hidden');
+            return loadCategory(kategori, false);
+          }
+        }
+        $('modalForm').classList.add('hidden');
+        renderAll();
+      } catch (e) {
+        showToast(e.message, 'err');
+      } finally {
+        $('btnSaveForm').disabled = false;
+      }
+    });
+
+    // Modal ambil sebagian
+    $('btnClosePartial').addEventListener('click', () => $('modalPartial').classList.add('hidden'));
+    $('btnSavePartial').addEventListener('click', async () => {
+      const item = state.partialItem;
+      if (!item) return;
+      const rem = Math.max(1, (Number(item.jumlah) || 1) - (Number(item.qty_diambil) || 0));
+      const qty = Math.floor(Number($('pQty').value) || 0);
+      if (qty < 1 || qty > rem) return showToast('Masukkan jumlah antara 1 sampai ' + rem, 'warn');
+      $('modalPartial').classList.add('hidden');
+      await callMark(item, 'sebagian', qty);
+    });
+
+    // Init
+    $('inPetugas').value = state.petugas;
+    if (state.pin && state.petugas) {
+      loadCategory(state.cat, true);
+    } else {
+      setLoggedIn(false);
+    }
+  </script>
+</body>
+</html>
