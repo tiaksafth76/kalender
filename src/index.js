@@ -57,6 +57,55 @@ function isAdmin(req, env) {
 const PICKUP_CATEGORIES = new Set(['santri_putra', 'santri_putri', 'smp', 'po', 'sisa_bebas']);
 const isSantriCat = (cat) => cat === 'santri_putra' || cat === 'santri_putri';
 
+async function ensurePickupLogsTable(env) {
+  await env.DB.prepare(
+    `CREATE TABLE IF NOT EXISTS pickup_logs (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      entry_id INTEGER DEFAULT 0,
+      kategori TEXT DEFAULT '',
+      aksi TEXT NOT NULL,
+      nama TEXT DEFAULT '',
+      kelompok TEXT DEFAULT '',
+      qty INTEGER DEFAULT 0,
+      payment_status TEXT DEFAULT '',
+      catatan TEXT DEFAULT '',
+      petugas TEXT DEFAULT '',
+      role TEXT DEFAULT 'petugas',
+      waktu_wib TEXT DEFAULT '',
+      created_at TEXT DEFAULT ''
+    )`
+  ).run();
+}
+
+async function logPickupEvent(env, ev) {
+  try {
+    await ensurePickupLogsTable(env);
+    const nowIso = new Date().toISOString();
+    const waktuWib = nowWIB();
+    await env.DB.prepare(
+      `INSERT INTO pickup_logs
+        (entry_id, kategori, aksi, nama, kelompok, qty, payment_status, catatan, petugas, role, waktu_wib, created_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+    ).bind(
+      Number(ev.entry_id || 0),
+      String(ev.kategori || ''),
+      String(ev.aksi || ''),
+      String(ev.nama || ''),
+      String(ev.kelompok || ''),
+      Number(ev.qty || 0),
+      String(ev.payment_status || ''),
+      String(ev.catatan || ''),
+      String(ev.petugas || '').trim() || (ev.role === 'admin' ? 'Koordinator' : 'Loket'),
+      String(ev.role || 'petugas'),
+      waktuWib,
+      nowIso
+    ).run();
+  } catch {
+    // Jangan gagalkan transaksi utama bila log gagal ditulis
+  }
+}
+
+
 async function syncSantriToItems(env) {
   try {
     const agg = await env.DB.prepare(
@@ -1365,6 +1414,53 @@ export default {
           return json({ ok: true, role: auth.role, items: res.results || [], sisa_info: sisaInfo });
         }
 
+        if (req.method === 'GET' && path === '/api/pickups/logs') {
+          await ensurePickupLogsTable(env);
+          const kategori = String(url.searchParams.get('kategori') || '').trim();
+          const petugas = String(url.searchParams.get('petugas') || '').trim();
+          const aksi = String(url.searchParams.get('aksi') || '').trim();
+          const tanggal = String(url.searchParams.get('tanggal') || '').trim();
+          const q = norm(url.searchParams.get('q') || '');
+          const limit = Math.min(500, Math.max(10, Number(url.searchParams.get('limit') || 200)));
+
+          const wheres = [];
+          const binds = [];
+          if (kategori && PICKUP_CATEGORIES.has(kategori)) {
+            wheres.push('kategori = ?');
+            binds.push(kategori);
+          }
+          if (petugas) {
+            wheres.push('LOWER(TRIM(petugas)) = ?');
+            binds.push(norm(petugas));
+          }
+          if (aksi) {
+            wheres.push('aksi = ?');
+            binds.push(aksi);
+          }
+          if (tanggal && /^\d{4}-\d{2}-\d{2}$/.test(tanggal)) {
+            wheres.push('waktu_wib LIKE ?');
+            binds.push(tanggal + '%');
+          }
+          if (q) {
+            wheres.push('(LOWER(nama) LIKE ? OR LOWER(kelompok) LIKE ? OR LOWER(petugas) LIKE ? OR LOWER(catatan) LIKE ?)');
+            const like = '%' + q + '%';
+            binds.push(like, like, like, like);
+          }
+          const whereSql = wheres.length ? ('WHERE ' + wheres.join(' AND ')) : '';
+          const res = await env.DB.prepare(
+            `SELECT * FROM pickup_logs ${whereSql} ORDER BY id DESC LIMIT ?`
+          ).bind(...binds, limit).all();
+          const petugasRes = await env.DB.prepare(
+            `SELECT DISTINCT petugas FROM pickup_logs WHERE TRIM(petugas) != '' ORDER BY petugas ASC`
+          ).all();
+          return json({
+            ok: true,
+            role: auth.role,
+            logs: res.results || [],
+            petugas_list: (petugasRes.results || []).map(r => r.petugas).filter(Boolean)
+          });
+        }
+
         if (req.method === 'POST' && path === '/api/pickups/mark') {
           const body = await req.json().catch(() => ({}));
           const id = Number(body.id) || 0;
@@ -1444,6 +1540,19 @@ export default {
           }
 
           const item = await env.DB.prepare(`SELECT * FROM pickup_entries WHERE id = ?`).bind(id).first();
+          const logQty = action === 'batal' ? -curQty : Math.max(0, nextQty - curQty);
+          await logPickupEvent(env, {
+            entry_id: id,
+            kategori: item?.kategori || cur.kategori,
+            aksi: action,
+            nama: item?.nama || cur.nama,
+            kelompok: item?.kelompok || cur.kelompok,
+            qty: logQty || Number(item?.jumlah || cur.jumlah || 0),
+            payment_status: item?.payment_status || cur.payment_status || '',
+            catatan: action === 'batal' ? `Batal (sebelumnya oleh ${cur.diambil_oleh || '-'})` : (item?.catatan || ''),
+            petugas,
+            role: auth.role
+          });
           const santriSync = isSantriCat(item?.kategori) ? await syncSantriToItems(env) : null;
           return json({ ok: true, item, santri_sync: santriSync });
         }
@@ -1485,6 +1594,18 @@ export default {
           ).bind(parentItemId, kategori, nama, kelompok, jumlah, paymentStatus, catatan, now, now).run();
 
           const item = await env.DB.prepare(`SELECT * FROM pickup_entries WHERE id = ?`).bind(ins.meta?.last_row_id).first();
+          await logPickupEvent(env, {
+            entry_id: item?.id || 0,
+            kategori,
+            aksi: 'tambah',
+            nama,
+            kelompok,
+            qty: jumlah,
+            payment_status: paymentStatus,
+            catatan,
+            petugas: String(body.petugas || '').trim() || (auth.role === 'admin' ? 'Koordinator' : 'Loket'),
+            role: auth.role
+          });
           const sisaInfo = (kategori === 'po' || kategori === 'sisa_bebas') ? await getSisaPoolInfo(env) : null;
           const santriSync = isSantriCat(kategori) ? await syncSantriToItems(env) : null;
           return json({ ok: true, item, sisa_info: sisaInfo, santri_sync: santriSync });
@@ -1516,6 +1637,18 @@ export default {
           ).bind(nama, kelompok, jumlah, nextQty, nextStatus, paymentStatus, catatan, now, id).run();
 
           const item = await env.DB.prepare(`SELECT * FROM pickup_entries WHERE id = ?`).bind(id).first();
+          await logPickupEvent(env, {
+            entry_id: id,
+            kategori: item?.kategori || '',
+            aksi: 'edit',
+            nama,
+            kelompok,
+            qty: jumlah,
+            payment_status: paymentStatus,
+            catatan,
+            petugas: String(body.petugas || '').trim() || (auth.role === 'admin' ? 'Koordinator' : 'Loket'),
+            role: auth.role
+          });
           const sisaInfo = (item?.kategori === 'po' || item?.kategori === 'sisa_bebas') ? await getSisaPoolInfo(env) : null;
           const santriSync = isSantriCat(item?.kategori) ? await syncSantriToItems(env) : null;
           return json({ ok: true, item, sisa_info: sisaInfo, santri_sync: santriSync });
@@ -1526,10 +1659,22 @@ export default {
           const body = await req.json().catch(() => ({}));
           const id = Number(body.id) || 0;
           if (!id) return json({ ok: false, error: 'ID wajib diisi.' }, 400);
-          const cur = await env.DB.prepare(`SELECT kategori FROM pickup_entries WHERE id = ?`).bind(id).first();
+          const cur = await env.DB.prepare(`SELECT * FROM pickup_entries WHERE id = ?`).bind(id).first();
           if (!cur) return json({ ok: false, error: 'Data tidak ditemukan.' }, 404);
 
           await env.DB.prepare(`DELETE FROM pickup_entries WHERE id = ?`).bind(id).run();
+          await logPickupEvent(env, {
+            entry_id: id,
+            kategori: cur.kategori,
+            aksi: 'hapus',
+            nama: cur.nama,
+            kelompok: cur.kelompok,
+            qty: Number(cur.jumlah || 0),
+            payment_status: cur.payment_status || '',
+            catatan: cur.catatan || '',
+            petugas: String(body.petugas || '').trim() || 'Koordinator',
+            role: auth.role
+          });
           const sisaInfo = (cur.kategori === 'po' || cur.kategori === 'sisa_bebas') ? await getSisaPoolInfo(env) : null;
           const santriSync = isSantriCat(cur.kategori) ? await syncSantriToItems(env) : null;
           return json({ ok: true, sisa_info: sisaInfo, santri_sync: santriSync });
@@ -1631,6 +1776,18 @@ export default {
             return json({ ok: false, error: 'Konfirmasi HAPUS tidak sesuai.' }, 400);
           }
           const del = await env.DB.prepare(`DELETE FROM pickup_entries WHERE kategori = ?`).bind(kategori).run();
+          await logPickupEvent(env, {
+            entry_id: 0,
+            kategori,
+            aksi: 'hapus_massal',
+            nama: `Reset tab ${kategori}`,
+            kelompok: '',
+            qty: Number(del.meta?.changes || 0),
+            payment_status: '',
+            catatan: `Hapus ${Number(del.meta?.changes || 0)} data`,
+            petugas: String(body.petugas || '').trim() || 'Koordinator',
+            role: auth.role
+          });
           const sisaInfo = (kategori === 'po' || kategori === 'sisa_bebas') ? await getSisaPoolInfo(env) : null;
           const santriSync = isSantriCat(kategori) ? await syncSantriToItems(env) : null;
           return json({ ok: true, deleted: Number(del.meta?.changes || 0), sisa_info: sisaInfo, santri_sync: santriSync });
