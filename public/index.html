@@ -340,7 +340,8 @@
             <input id="tIkut" type="number" min="0" />
             <div class="bar-top">
               <button id="btnSaveTarif" class="btn btn-primary btn-sm" type="button">Simpan Tarif</button>
-              <button id="btnExportCsv" class="btn btn-ghost btn-sm" type="button">Export Rekap CSV</button>
+              <button id="btnExportCsv" class="btn btn-ghost btn-sm" type="button">Export Rekap Plotingan (CSV)</button>
+              <button id="btnExportItemsCsv" class="btn btn-ghost btn-sm" type="button">Export Rincian Tujuan (CSV)</button>
             </div>
             <h3 style="margin-top:16px;">Rekap Pengantaran</h3>
             <div class="table-wrap">
@@ -874,6 +875,15 @@ async function deleteCourier(id) {
   } catch (e) { toast(e.message, 'err'); }
 }
 
+function downloadCsv(filename, rows) {
+  const csv = rows.map(r => r.map(v => `"${String(v ?? '').replace(/"/g, '""')}"`).join(',')).join('\n');
+  const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(blob);
+  a.download = filename;
+  a.click();
+}
+
 function exportRecapCsv() {
   const rows = [['Plotingan', 'Tim', 'Kendaraan', 'Tarif', 'Status', 'Jam Ambil', 'Jam Selesai']];
   for (const p of state.plottings) {
@@ -887,12 +897,28 @@ function exportRecapCsv() {
       p.waktu_selesai || ''
     ]);
   }
-  const csv = rows.map(r => r.map(v => `"${String(v).replace(/"/g, '""')}"`).join(',')).join('\n');
-  const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
-  const a = document.createElement('a');
-  a.href = URL.createObjectURL(blob);
-  a.download = 'rekap-kalender.csv';
-  a.click();
+  downloadCsv('rekap-plotingan-kalender.csv', rows);
+}
+
+function exportItemsCsv() {
+  const rows = [['Plotingan', 'Jenis', 'Nama Tujuan', 'Area', 'No WA', 'Jumlah', 'Status', 'Catatan', 'Oleh', 'Kendaraan', 'Waktu Update']];
+  for (const i of state.items) {
+    const pName = state.plottings.find(p => p.id === i.plotting_id)?.nama_rute || '';
+    rows.push([
+      pName,
+      i.jenis || '',
+      i.nama || '',
+      i.area || '',
+      i.no_wa || '',
+      i.jumlah || 1,
+      i.status || '',
+      i.catatan || '',
+      i.petugas_nama || '',
+      i.kendaraan_nama || '',
+      i.waktu_update || ''
+    ]);
+  }
+  downloadCsv('rincian-tujuan-kalender.csv', rows);
 }
 
 // ===== EVENT LISTENERS =====
@@ -1017,6 +1043,7 @@ $('btnSaveTarif').onclick = async () => {
 };
 
 $('btnExportCsv').onclick = exportRecapCsv;
+$('btnExportItemsCsv').onclick = exportItemsCsv;
 
 $('btnEdCancel').onclick = () => $('editModal').classList.add('hidden');
 $('btnEdSave').onclick = async () => {
