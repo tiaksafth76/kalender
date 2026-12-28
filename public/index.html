@@ -284,9 +284,11 @@
           <div id="ktab-plots" class="hidden">
             <h3>Buat Plotingan Baru</h3>
             <div class="grid2">
-              <input id="kNewPlotName" placeholder="Nama Plotingan (misal: Blok E)" />
-              <input id="kNewPlotArea" placeholder="Area (misal: Dusun Barat)" />
+              <input id="kNewPlotName" placeholder="Nama Plotingan (misal: Kuning)" />
+              <input id="kNewPlotArea" placeholder="Area (opsional)" />
             </div>
+            <label>PJ Rekomendasi (pisahkan dengan koma, tidak tampil di judul)</label>
+            <input id="kNewPlotPj" placeholder="Contoh: Fajar, Raka, Galih" />
             <div class="bar-top">
               <button id="btnKCreatePlot" class="btn btn-primary btn-sm" type="button">+ Buat Plotingan</button>
             </div>
@@ -303,7 +305,7 @@
           <!-- TAB: PENGANTAR -->
           <div id="ktab-couriers" class="hidden">
             <h3>Tambah / Import Nama Pengantar</h3>
-            <div class="muted">Ketik 1 nama per baris atau pisahkan dengan koma.</div>
+            <div class="muted">Ketik 1 nama per baris atau pisahkan dengan koma. Saat nama dihapus, otomatis tercabut dari daftar <b>PJ Rekomendasi</b> di semua plotingan.</div>
             <textarea id="kCourierText" placeholder="Andi&#10;Budi&#10;Citra"></textarea>
             <div class="bar-top">
               <button id="btnKImportCouriers" class="btn btn-primary btn-sm" type="button">Simpan Nama Pengantar</button>
@@ -321,13 +323,13 @@
           <!-- TAB: IMPORT CSV & RESET -->
           <div id="ktab-csv" class="hidden">
             <div class="muted">
-              Format kolom: <b>Plotting, Jenis (Rumah/Lembaga), Nama Tujuan, Area, No WA, Jumlah</b>.<br/>
+              Format kolom: <b>Plotting, Jenis (Rumah/Lembaga), Nama Tujuan, Area, No WA, Jumlah, PJ Rekomendasi (opsional)</b>.<br/>
               Bisa upload file <code>.csv/.txt</code> atau copy-paste langsung dari Excel / Google Sheets.
             </div>
             <label>Upload File CSV / TXT (Opsional)</label>
             <input id="kCsvFile" type="file" accept=".csv,.txt,text/csv,text/plain" />
             <label>Atau Tempel Data di Sini</label>
-            <textarea id="kCsvText" style="min-height:130px;" placeholder="Kuning (Fajar, Raka, Galih),Rumah,Ndalem Ibu Nyai,Pengasuh PPDS,,25"></textarea>
+            <textarea id="kCsvText" style="min-height:130px;" placeholder="Kuning,rumah,Ndalem Ibu Nyai,Pengasuh PPDS,,25,&quot;Fajar, Raka, Galih&quot;"></textarea>
             <div class="bar-top">
               <button id="btnKImportCsv" class="btn btn-primary btn-sm" type="button">Import Data Tujuan</button>
             </div>
@@ -365,6 +367,24 @@
             </div>
           </div>
         </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- MODAL EDIT PLOTINGAN -->
+  <div id="editPlotModal" class="hidden" style="position:fixed;inset:0;background:rgba(0,0,0,0.45);display:flex;align-items:center;justify-content:center;padding:16px;z-index:99;">
+    <div class="card" style="width:100%;max-width:440px;margin:0;">
+      <h2>Edit Plotingan</h2>
+      <input type="hidden" id="epId" />
+      <label>Nama Plotingan (tampil bersih di semua halaman)</label>
+      <input id="epNama" placeholder="Contoh: Kuning" />
+      <label>Area (Opsional)</label>
+      <input id="epArea" />
+      <label>PJ Rekomendasi (pisahkan dengan koma)</label>
+      <input id="epPj" placeholder="Contoh: Fajar, Raka, Galih" />
+      <div class="bar-top">
+        <button id="btnEpSave" class="btn btn-primary btn-sm" type="button">Simpan Perubahan</button>
+        <button id="btnEpCancel" class="btn btn-ghost btn-sm" type="button">Batal</button>
       </div>
     </div>
   </div>
@@ -420,15 +440,18 @@ const urlParams = new URLSearchParams(location.search);
 const isSwitchMode = urlParams.get('ganti') === '1';
 const forceKoorMode = urlParams.get('koor') === '1';
 
-function extractPjNames(plotName) {
-  const m = String(plotName || '').match(/\(([^)]+)\)/);
+function extractPjNames(plot) {
+  if (plot && String(plot.pj_rekomendasi || '').trim()) {
+    return String(plot.pj_rekomendasi).split(/[,;&/]+|\bdan\b/i).map(norm).filter(Boolean);
+  }
+  const m = String(plot?.nama_rute || '').match(/\(([^)]+)\)/);
   if (!m) return [];
-  return m[1].split(/[,&/]+|\bdan\b/i).map(s => norm(s)).filter(Boolean);
+  return m[1].split(/[,;&/]+|\bdan\b/i).map(norm).filter(Boolean);
 }
 
-function isRecommendedForActors(plotName, actors) {
+function isRecommendedForActors(plot, actors) {
   if (!actors || !actors.length) return false;
-  const pjs = extractPjNames(plotName);
+  const pjs = extractPjNames(plot);
   if (!pjs.length) return false;
   return actors.map(norm).some(a => pjs.includes(a));
 }
@@ -574,8 +597,8 @@ function renderPlotList() {
   const statusRank = { tersedia: 0, belum_tuntas: 1, dalam_pengiriman: 2, selesai: 3 };
   const sorted = [...state.plottings].sort((a, b) => {
     if (a.is_mine !== b.is_mine) return a.is_mine ? -1 : 1;
-    const ra = isRecommendedForActors(a.nama_rute, actors) ? 1 : 0;
-    const rb = isRecommendedForActors(b.nama_rute, actors) ? 1 : 0;
+    const ra = isRecommendedForActors(a, actors) ? 1 : 0;
+    const rb = isRecommendedForActors(b, actors) ? 1 : 0;
     if (ra !== rb) return rb - ra;
     return (statusRank[a.status] ?? 9) - (statusRank[b.status] ?? 9) || (a.id - b.id);
   });
@@ -589,7 +612,7 @@ function renderPlotList() {
     const canResume = p.is_mine;
     const canClaim = p.status === 'tersedia' || p.status === 'belum_tuntas';
     const disabled = !canResume && !canClaim;
-    const isRec = isRecommendedForActors(p.nama_rute, actors) && p.status !== 'selesai';
+    const isRec = isRecommendedForActors(p, actors) && p.status !== 'selesai';
     const btnLabel = canResume ? 'Lanjutkan Rute' : (p.status === 'selesai' ? 'Sudah Selesai' : (p.status === 'dalam_pengiriman' ? 'Sedang Diantar Tim Lain' : 'Ambil Rute & Mulai'));
 
     return `
@@ -722,11 +745,16 @@ function renderKoor() {
     const team = [p.petugas, p.petugas_2, p.petugas_3].filter(Boolean).join(', ');
     return `
       <tr>
-        <td><b>${esc(p.nama_rute)}</b><div class="muted">${esc(p.area || '-')}</div></td>
+        <td>
+          <b>${esc(p.nama_rute)}</b>
+          <div class="muted">${esc(p.area || '-')}</div>
+          ${p.pj_rekomendasi ? `<div class="muted">Rekomendasi: <b>${esc(p.pj_rekomendasi)}</b></div>` : ''}
+        </td>
         <td>${statusBadge(p.status)}${team ? `<div class="muted">${esc(team)} (${esc(p.kendaraan || '-')})</div>` : ''}</td>
         <td class="muted">${esc(p.waktu_ambil || '-')}<br/>→ ${esc(p.waktu_selesai || '-')}</td>
         <td>
           <div class="row-actions">
+            <button class="btn btn-ghost btn-sm" data-editplot="${p.id}" type="button">Edit</button>
             ${p.status === 'dalam_pengiriman' ? `<button class="btn btn-warn btn-sm" data-release="${p.id}" type="button">Lepas Paksa</button>` : ''}
             <button class="btn btn-danger btn-sm" data-delplot="${p.id}" type="button">Hapus</button>
           </div>
@@ -734,6 +762,7 @@ function renderKoor() {
       </tr>
     `;
   }).join('');
+  $('kPlotsBody').querySelectorAll('[data-editplot]').forEach(b => b.onclick = () => openEditPlot(Number(b.dataset.editplot)));
   $('kPlotsBody').querySelectorAll('[data-release]').forEach(b => b.onclick = () => forceRelease(Number(b.dataset.release)));
   $('kPlotsBody').querySelectorAll('[data-delplot]').forEach(b => b.onclick = () => deletePlot(Number(b.dataset.delplot)));
 
@@ -787,6 +816,16 @@ function updateDupWarn() {
   } else {
     el.classList.add('hidden');
   }
+}
+
+function openEditPlot(id) {
+  const p = state.plottings.find(x => x.id === id);
+  if (!p) return;
+  $('epId').value = p.id;
+  $('epNama').value = p.nama_rute || '';
+  $('epArea').value = p.area || '';
+  $('epPj').value = p.pj_rekomendasi || '';
+  $('editPlotModal').classList.remove('hidden');
 }
 
 function openPickedModal(id) {
@@ -880,10 +919,10 @@ async function toggleMulti(id, val) {
 }
 
 async function deleteCourier(id) {
-  if (!confirm('Hapus nama pengantar ini?')) return;
+  if (!confirm('Hapus nama pengantar ini? Namanya juga akan otomatis dicabut dari PJ Rekomendasi di semua plotingan.')) return;
   try {
     await api('/api/admin/delete-courier', 'POST', { id }, true);
-    toast('Pengantar dihapus.');
+    toast('Pengantar dihapus dan daftar rekomendasi diperbarui.');
     await loadState();
   } catch (e) { toast(e.message, 'err'); }
 }
@@ -1011,10 +1050,26 @@ $('btnKCreatePlot').onclick = async () => {
   try {
     await api('/api/admin/create-plotting', 'POST', {
       nama_rute: $('kNewPlotName').value,
-      area: $('kNewPlotArea').value
+      area: $('kNewPlotArea').value,
+      pj_rekomendasi: $('kNewPlotPj').value
     }, true);
-    $('kNewPlotName').value = ''; $('kNewPlotArea').value = '';
+    $('kNewPlotName').value = ''; $('kNewPlotArea').value = ''; $('kNewPlotPj').value = '';
     toast('Plotingan baru dibuat.');
+    await loadState();
+  } catch (e) { toast(e.message, 'err'); }
+};
+
+$('btnEpCancel').onclick = () => $('editPlotModal').classList.add('hidden');
+$('btnEpSave').onclick = async () => {
+  try {
+    await api('/api/admin/edit-plotting', 'POST', {
+      id: Number($('epId').value),
+      nama_rute: $('epNama').value,
+      area: $('epArea').value,
+      pj_rekomendasi: $('epPj').value
+    }, true);
+    $('editPlotModal').classList.add('hidden');
+    toast('Plotingan diperbarui.');
     await loadState();
   } catch (e) { toast(e.message, 'err'); }
 };
