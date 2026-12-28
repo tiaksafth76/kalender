@@ -185,6 +185,7 @@
         <button class="tab-btn" data-cat="smp" type="button">SMP</button>
         <button class="tab-btn" data-cat="po" type="button">PO</button>
         <button class="tab-btn" data-cat="sisa_bebas" type="button">Sisa Bebas</button>
+        <button class="tab-btn" data-cat="riwayat" type="button">Riwayat</button>
       </div>
 
       <div class="card">
@@ -226,6 +227,40 @@
       </div>
 
       <div id="listWrap"></div>
+      <div id="secRiwayat" class="card hidden">
+        <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; margin-bottom:8px;">
+          <h2 style="margin:0;">Riwayat Loket Pengambilan</h2>
+          <button id="btnLogRefresh" class="btn btn-ghost btn-sm" type="button">Refresh</button>
+        </div>
+        <div class="grid2">
+          <div>
+            <label style="margin-top:0;">Tanggal</label>
+            <input id="logTanggal" type="date" />
+          </div>
+          <div>
+            <label style="margin-top:0;">Petugas / Penjaga</label>
+            <select id="logPetugas"><option value="">Semua Petugas</option></select>
+          </div>
+        </div>
+        <div class="grid2">
+          <div>
+            <label>Kategori</label>
+            <select id="logKategori">
+              <option value="">Semua Kategori</option>
+              <option value="santri_putra">Santri Putra</option>
+              <option value="santri_putri">Santri Putri</option>
+              <option value="smp">SMP</option>
+              <option value="po">PO</option>
+              <option value="sisa_bebas">Sisa Bebas</option>
+            </select>
+          </div>
+          <div>
+            <label>Cari nama / kamar</label>
+            <input id="logSearch" type="search" placeholder="Cari nama santri..." />
+          </div>
+        </div>
+        <div id="logListWrap" style="margin-top:10px;"></div>
+      </div>
     </section>
   </div>
 
@@ -434,7 +469,75 @@
       else entry.items.unshift(updatedItem);
     }
 
+    const LOG_AKSI_LABELS = {
+      ambil: ['Ambil', 'b-ok'],
+      sebagian: ['Sebagian', 'b-warn'],
+      batal: ['Batal', 'b-bad'],
+      tambah: ['Tambah', 'b-info'],
+      edit: ['Edit', 'b-info'],
+      hapus: ['Hapus', 'b-bad'],
+      hapus_massal: ['Reset', 'b-bad']
+    };
+
+    async function loadLogs() {
+      const wrap = $('logListWrap');
+      wrap.innerHTML = '<div class="meta" style="text-align:center;">Memuat riwayat...</div>';
+      try {
+        const params = new URLSearchParams();
+        if ($('logTanggal').value) params.set('tanggal', $('logTanggal').value);
+        if ($('logPetugas').value) params.set('petugas', $('logPetugas').value);
+        if ($('logKategori').value) params.set('kategori', $('logKategori').value);
+        if ($('logSearch').value.trim()) params.set('q', $('logSearch').value.trim());
+        const data = await api('/api/pickups/logs?' + params.toString());
+        const pSel = $('logPetugas');
+        const prevP = pSel.value;
+        const plist = Array.isArray(data.petugas_list) ? data.petugas_list : [];
+        pSel.innerHTML = '<option value="">Semua Petugas</option>' + plist.map(p => `<option value="${esc(p)}">${esc(p)}</option>`).join('');
+        if (plist.includes(prevP)) pSel.value = prevP;
+
+        const logs = Array.isArray(data.logs) ? data.logs : [];
+        if (!logs.length) {
+          wrap.innerHTML = '<div class="meta" style="text-align:center; padding:12px;">Belum ada riwayat sesuai filter.</div>';
+          return;
+        }
+        wrap.innerHTML = logs.map(l => {
+          const [aksiLbl, aksiCls] = LOG_AKSI_LABELS[l.aksi] || [l.aksi, 'b-info'];
+          const catLbl = CAT_LABELS[l.kategori] || l.kategori || '-';
+          const unpaidBadge = l.payment_status === 'belum_lunas' ? ' <span class="badge b-warn">Belum Lunas</span>' : '';
+          const roleLbl = l.role === 'admin' ? 'Koor' : 'Loket';
+          const qtyTxt = l.aksi === 'batal' ? `${l.qty} pcs` : `${l.qty} pcs`;
+          return `
+            <div class="row" style="gap:4px;">
+              <div style="display:flex; justify-content:space-between; align-items:flex-start; gap:8px;">
+                <div>
+                  <span class="badge ${aksiCls}">${esc(aksiLbl)}</span>
+                  <b>${esc(l.nama || '-')}</b>${unpaidBadge}
+                  <div class="meta">${esc(catLbl)}${l.kelompok ? ' • ' + esc(l.kelompok) : ''} • ${esc(qtyTxt)}</div>
+                  ${l.catatan ? `<div class="meta">${esc(l.catatan)}</div>` : ''}
+                </div>
+                <div style="text-align:right; font-size:11.5px; color:var(--muted); white-space:nowrap;">
+                  <div><b>${esc(l.petugas || '-')}</b> (${roleLbl})</div>
+                  <div>${esc(l.waktu_wib || '')}</div>
+                </div>
+              </div>
+            </div>`;
+        }).join('');
+      } catch (e) {
+        wrap.innerHTML = `<div class="meta" style="color:var(--bad); text-align:center;">${esc(e.message)}</div>`;
+      }
+    }
+
+    function toggleRiwayatView(show) {
+      const mainCard = $('catTitle').closest('.card');
+      if (mainCard) mainCard.classList.toggle('hidden', show);
+      $('listWrap').classList.toggle('hidden', show);
+      $('secRiwayat').classList.toggle('hidden', !show);
+      if (show) loadLogs();
+    }
+
     async function loadCategory(cat, force = false) {
+      if (cat === 'riwayat') { toggleRiwayatView(true); return; }
+      toggleRiwayatView(false);
       if (!force && state.cache[cat]) {
         renderAll();
         return;
@@ -949,6 +1052,11 @@
     } else {
       setLoggedIn(false);
     }
+    if ($('btnLogRefresh')) $('btnLogRefresh').onclick = loadLogs;
+    if ($('logTanggal')) $('logTanggal').onchange = loadLogs;
+    if ($('logPetugas')) $('logPetugas').onchange = loadLogs;
+    if ($('logKategori')) $('logKategori').onchange = loadLogs;
+    if ($('logSearch')) $('logSearch').oninput = () => { clearTimeout(window._logT); window._logT = setTimeout(loadLogs, 250); };
   </script>
 </body>
 </html>
