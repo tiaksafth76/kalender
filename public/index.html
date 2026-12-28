@@ -50,6 +50,11 @@
       border-radius: var(--radius); padding: 16px; margin-bottom: 14px;
       box-shadow: 0 1px 2px rgba(0,0,0,0.03);
     }
+    .active-banner {
+      background: var(--ok-soft); border: 1px solid #86efac; color: #14532d;
+      border-radius: var(--radius); padding: 12px 14px; margin-bottom: 14px;
+      display: flex; justify-content: space-between; align-items: center; gap: 10px; flex-wrap: wrap;
+    }
     h2 { margin: 0 0 10px; font-size: 16px; }
     h3 { margin: 14px 0 8px; font-size: 14px; color: var(--ink); }
     label { display: block; font-size: 12px; font-weight: 600; color: var(--muted); margin: 10px 0 4px; }
@@ -81,6 +86,11 @@
     .plot-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 8px; }
     .plot-name { font-weight: 800; font-size: 15px; }
     .plot-meta { font-size: 12px; color: var(--muted); }
+    .sisa-pill {
+      display: inline-block; margin-top: 4px; padding: 3px 9px; border-radius: 8px;
+      background: #fffbeb; border: 1px solid #fde68a; color: #92400e;
+      font-size: 12px; font-weight: 800;
+    }
     .badge {
       display: inline-block; padding: 3px 8px; border-radius: 999px;
       font-size: 11px; font-weight: 700; white-space: nowrap;
@@ -95,7 +105,6 @@
     }
     .alert-err { background: var(--bad-soft); color: var(--bad); }
     .alert-ok { background: var(--ok-soft); color: var(--ok); }
-    .alert-warn { background: var(--warn-soft); color: var(--warn); margin-top: 6px; margin-bottom: 0; }
     .tabs { display: flex; gap: 6px; flex-wrap: wrap; margin-bottom: 12px; }
     .tab {
       padding: 7px 11px; border-radius: 999px; border: 1px solid var(--line);
@@ -127,6 +136,7 @@
     </header>
 
     <div id="toast" class="alert hidden"></div>
+    <div id="activeBanner" class="active-banner hidden"></div>
 
     <!-- MODE MASUK PENGANTAR -->
     <div id="secMasuk">
@@ -369,6 +379,10 @@ const $ = id => document.getElementById(id);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, m => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[m]));
 const norm = s => String(s || '').trim().toLowerCase();
 
+const urlParams = new URLSearchParams(location.search);
+const isSwitchMode = urlParams.get('ganti') === '1';
+const forceKoorMode = urlParams.get('koor') === '1';
+
 function getDeviceToken() {
   let t = localStorage.getItem('kalender_device_token');
   if (!t) {
@@ -376,12 +390,6 @@ function getDeviceToken() {
     localStorage.setItem('kalender_device_token', t);
   }
   return t;
-}
-
-function getSelectedActors() {
-  const arr = [$('selP1').value, $('selP2').value, $('selP3').value]
-    .map(v => v.trim()).filter(Boolean);
-  return [...new Set(arr)];
 }
 
 function saveSession(obj) {
@@ -393,9 +401,16 @@ function loadSession() {
   catch { return null; }
 }
 
+function getSelectedActors() {
+  const arr = [$('selP1').value, $('selP2').value, $('selP3').value]
+    .map(v => v.trim()).filter(Boolean);
+  return [...new Set(arr)];
+}
+
 let state = { settings: {}, couriers: [], plottings: [], items: [], item_requests: [] };
 let adminPin = sessionStorage.getItem('kalender_admin_pin') || '';
 let activeKTab = 'req';
+let firstLoadDone = false;
 
 function toast(msg, type = 'ok') {
   const el = $('toast');
@@ -419,16 +434,63 @@ async function api(url, method = 'GET', body = null, useAdmin = false) {
   return data;
 }
 
+function showKoorView(show) {
+  $('secMasuk').classList.toggle('hidden', show);
+  $('secKoor').classList.toggle('hidden', !show);
+  $('btnToggleKoor').classList.toggle('active', show);
+  if (show && adminPin) {
+    $('koorLogin').classList.add('hidden');
+    $('koorPanel').classList.remove('hidden');
+    renderKoor();
+  }
+}
+
 async function loadState() {
   const token = getDeviceToken();
-  const actors = getSelectedActors().join(',');
-  const qs = `?device_token=${encodeURIComponent(token)}&actors=${encodeURIComponent(actors)}`;
+  const saved = loadSession();
+  const currentActors = getSelectedActors();
+  const checkActors = currentActors.length ? currentActors : (saved?.actors || []);
+  const qs = `?device_token=${encodeURIComponent(token)}&actors=${encodeURIComponent(checkActors.join(','))}`;
+
   state = await api('/api/state' + qs, 'GET', null, Boolean(adminPin));
+
+  // Auto-lanjut ke Rute jika buka halaman utama dan masih punya rute aktif
+  const minePlot = state.plottings.find(p => p.is_mine);
+  if (!firstLoadDone) {
+    firstLoadDone = true;
+    if (forceKoorMode) {
+      showKoorView(true);
+    } else if (!isSwitchMode && minePlot && saved?.mode === 'courier') {
+      window.location.replace(`/app.html?tab=rute&plot=${minePlot.id}`);
+      return;
+    }
+  }
+
+  renderActiveBanner(minePlot);
   renderCouriersDropdown();
   renderPlotList();
   if (adminPin && !$('koorPanel').classList.contains('hidden')) {
     renderKoor();
   }
+}
+
+function renderActiveBanner(minePlot) {
+  const el = $('activeBanner');
+  if (!minePlot) {
+    el.classList.add('hidden');
+    return;
+  }
+  el.innerHTML = `
+    <div>
+      <b>Rute aktifmu masih berjalan:</b> ${esc(minePlot.nama_rute)}
+      <div class="muted" style="color:#166534;">Klik tombol di samping untuk langsung melanjutkan tanpa masuk ulang.</div>
+    </div>
+    <button class="btn btn-ok btn-sm" id="btnResumeTop" type="button">Lanjut ke Rute</button>
+  `;
+  el.classList.remove('hidden');
+  $('btnResumeTop').onclick = () => {
+    window.location.href = `/app.html?tab=rute&plot=${minePlot.id}`;
+  };
 }
 
 function renderCouriersDropdown() {
@@ -463,6 +525,7 @@ function renderPlotList() {
     const its = state.items.filter(i => i.plotting_id === p.id);
     const total = its.reduce((s, i) => s + Number(i.jumlah || 1), 0);
     const done = its.filter(i => i.status === 'terkirim').reduce((s, i) => s + Number(i.jumlah || 1), 0);
+    const sisa = Math.max(0, total - done);
     const team = [p.petugas, p.petugas_2, p.petugas_3].filter(Boolean).join(', ');
     const canResume = p.is_mine;
     const canClaim = p.status === 'tersedia' || p.status === 'belum_tuntas';
@@ -475,7 +538,8 @@ function renderPlotList() {
           <div>
             <div class="plot-name">${esc(p.nama_rute)}</div>
             <div class="plot-meta">${esc(p.area || 'Tanpa keterangan area')} • ${done}/${total} kalender terkirim</div>
-            ${team ? `<div class="plot-meta">Tim: <b>${esc(team)}</b> (${esc(p.kendaraan || '-')})</div>` : ''}
+            ${p.status !== 'selesai' && total > 0 ? `<div class="sisa-pill">Sisa bawa: ${sisa} kalender</div>` : ''}
+            ${team ? `<div class="plot-meta" style="margin-top:4px;">Tim: <b>${esc(team)}</b> (${esc(p.kendaraan || '-')})</div>` : ''}
             ${p.pending_requests > 0 ? `<div class="plot-meta"><span class="badge b-pending">${p.pending_requests} tujuan menunggu ACC Koor</span></div>` : ''}
           </div>
           ${statusBadge(p.status)}
@@ -520,7 +584,6 @@ function renderKoor() {
   const pendingReqs = state.item_requests.filter(r => r.status === 'pending');
   $('badgeReqCount').textContent = pendingReqs.length ? `(${pendingReqs.length})` : '';
 
-  // Plot selects
   const plotOpts = state.plottings.map(p => `<option value="${p.id}">${esc(p.nama_rute)}</option>`).join('');
   const prevAdd = $('kAddPlot').value;
   const prevFlt = $('kFilterPlot').value;
@@ -529,7 +592,6 @@ function renderKoor() {
   if (prevAdd) $('kAddPlot').value = prevAdd;
   if (prevFlt) $('kFilterPlot').value = prevFlt;
 
-  // Antrean ACC
   const reqBox = $('reqList');
   if (!pendingReqs.length) {
     reqBox.innerHTML = `<div class="muted">Tidak ada pengajuan tujuan baru yang menunggu ACC.</div>`;
@@ -560,7 +622,6 @@ function renderKoor() {
     reqBox.querySelectorAll('[data-rej]').forEach(b => b.onclick = () => rejectReq(Number(b.dataset.rej)));
   }
 
-  // Items table
   const q = norm($('kSearchItem').value);
   const fPlot = Number($('kFilterPlot').value || 0);
   const filteredItems = state.items.filter(i => {
@@ -596,7 +657,6 @@ function renderKoor() {
   $('kItemsBody').querySelectorAll('[data-edit]').forEach(b => b.onclick = () => openEdit(Number(b.dataset.edit)));
   $('kItemsBody').querySelectorAll('[data-delitem]').forEach(b => b.onclick = () => deleteItem(Number(b.dataset.delitem)));
 
-  // Plottings table
   $('kPlotsBody').innerHTML = state.plottings.map(p => {
     const team = [p.petugas, p.petugas_2, p.petugas_3].filter(Boolean).join(', ');
     return `
@@ -616,7 +676,6 @@ function renderKoor() {
   $('kPlotsBody').querySelectorAll('[data-release]').forEach(b => b.onclick = () => forceRelease(Number(b.dataset.release)));
   $('kPlotsBody').querySelectorAll('[data-delplot]').forEach(b => b.onclick = () => deletePlot(Number(b.dataset.delplot)));
 
-  // Couriers table
   $('kCouriersBody').innerHTML = state.couriers.map(c => `
     <tr>
       <td><b>${esc(c.nama)}</b></td>
@@ -632,7 +691,6 @@ function renderKoor() {
   $('kCouriersBody').querySelectorAll('[data-multi]').forEach(b => b.onclick = () => toggleMulti(Number(b.dataset.multi), Number(b.dataset.val)));
   $('kCouriersBody').querySelectorAll('[data-delc]').forEach(b => b.onclick = () => deleteCourier(Number(b.dataset.delc)));
 
-  // Tarif & Rekap
   $('tMotor').value = state.settings.tarif_motor || 0;
   $('tMobil').value = state.settings.tarif_mobil || 0;
   $('tIkut').value = state.settings.tarif_ikut || 0;
@@ -790,19 +848,8 @@ $('btnViewDash').onclick = () => {
   window.location.href = '/app.html?tab=dashboard';
 };
 
-$('btnToggleKoor').onclick = () => {
-  const showKoor = $('secKoor').classList.contains('hidden');
-  $('secMasuk').classList.toggle('hidden', showKoor);
-  $('secKoor').classList.toggle('hidden', !showKoor);
-  $('btnToggleKoor').classList.toggle('active', showKoor);
-  if (showKoor && adminPin) {
-    $('koorLogin').classList.add('hidden');
-    $('koorPanel').classList.remove('hidden');
-    renderKoor();
-  }
-};
-
-$('btnBackMasuk').onclick = () => $('btnToggleKoor').click();
+$('btnToggleKoor').onclick = () => showKoorView($('secKoor').classList.contains('hidden'));
+$('btnBackMasuk').onclick = () => showKoorView(false);
 $('btnRefreshMasuk').onclick = loadState;
 $('btnKoorRefresh').onclick = loadState;
 
@@ -832,7 +879,7 @@ $('btnKoorLogout').onclick = () => {
   $('koorPanel').classList.add('hidden');
   $('koorLogin').classList.remove('hidden');
   $('inpPin').value = '';
-  $('btnToggleKoor').click();
+  showKoorView(false);
 };
 
 document.querySelectorAll('[data-ktab]').forEach(btn => {
@@ -936,7 +983,6 @@ $('btnEdSave').onclick = async () => {
   } catch (e) { toast(e.message, 'err'); }
 };
 
-// Init
 loadState().catch(e => toast(e.message, 'err'));
 </script>
 </body>
