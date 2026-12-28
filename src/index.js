@@ -48,21 +48,38 @@ function appendDeliveredByNote(existingNote, teamLabel) {
 }
 
 function isAdmin(req, env) {
-  const pin = req.headers.get('X-Admin-Pin') || '';
-  const expected = env.ADMIN_PIN || '1234';
-  return pin === String(expected);
+  const expected = String(env.ADMIN_PIN || '').trim();
+  if (!expected) return false;
+  const pin = String(req.headers.get('X-Admin-Pin') || '').trim();
+  return Boolean(pin) && pin === expected;
 }
 
 const PICKUP_CATEGORIES = new Set(['santri_putra', 'santri_putri', 'smp', 'po', 'sisa_bebas']);
 
 function resolveLoketAuth(req, env) {
-  const sent = String(req.headers.get('X-Loket-Pin') || '').trim();
-  const adminPin = String(env.ADMIN_PIN || '1234').trim();
+  const adminPin = String(env.ADMIN_PIN || '').trim();
   const loketPin = String(env.LOKET_PIN || '').trim();
-  if (!sent) return { ok: false, role: null };
-  if (sent === adminPin) return { ok: true, role: 'admin' };
-  if (loketPin && sent === loketPin) return { ok: true, role: 'petugas' };
-  return { ok: false, role: null };
+  if (!adminPin && !loketPin) {
+    return { ok: false, role: null, misconfigured: true };
+  }
+  const sent = String(req.headers.get('X-Loket-Pin') || '').trim();
+  if (!sent) return { ok: false, role: null, misconfigured: false };
+  if (adminPin && sent === adminPin) return { ok: true, role: 'admin', misconfigured: false };
+  if (loketPin && sent === loketPin) return { ok: true, role: 'petugas', misconfigured: false };
+  return { ok: false, role: null, misconfigured: false };
+}
+
+async function getLoketReservedPoSisa(env) {
+  try {
+    const row = await env.DB.prepare(
+      `SELECT COALESCE(SUM(jumlah), 0) AS total
+       FROM pickup_entries
+       WHERE kategori IN ('po', 'sisa_bebas')`
+    ).first();
+    return Number(row?.total || 0);
+  } catch {
+    return 0;
+  }
 }
 
 async function getSisaPoolInfo(env) {
@@ -234,11 +251,16 @@ async function deductFromSisaPool(env, qty) {
   }
 
   const beforeQty = Number(pool.jumlah || 0);
-  if (beforeQty < qty) {
+  const reservedInLoket = await getLoketReservedPoSisa(env);
+  const availableForDelivery = Math.max(0, beforeQty - reservedInLoket);
+
+  if (availableForDelivery < qty) {
     return {
       ok: false,
       status: 409,
-      error: `Sisa Pre-Order tidak cukup (tersedia: ${beforeQty}, dibutuhkan: ${qty}). Matikan centang Ambil dari Sisa jika ini tambahan di luar 1.500.`
+      error: reservedInLoket > 0
+        ? `Sisa Pre-Order yang bebas tidak cukup (tersedia: ${availableForDelivery}, dibutuhkan: ${qty}; ${reservedInLoket} pcs sudah dialokasikan di Loket PO/Sisa).`
+        : `Sisa Pre-Order tidak cukup (tersedia: ${beforeQty}, dibutuhkan: ${qty}). Matikan centang Ambil dari Sisa jika ini tambahan di luar 1.500.`
     };
   }
 
@@ -421,9 +443,7 @@ export default {
                   COALESCE(parent_item_id, 0) AS parent_item_id
            FROM items ORDER BY plotting_id ASC, urutan ASC, id ASC`
         ).all();
-        const allItems = itemsRes.results || [];
-        const itemMap = {};
-        for (const it of allItems) itemMap[it.id] = it;
+        const allItemsRaw = itemsRes.results || [];
 
         const reqsRes = await env.DB.prepare(
           adminOk
@@ -440,6 +460,28 @@ export default {
         ).all();
         const allJoins = joinsRes.results || [];
 
+        // Ringkasan loket pengambilan mandiri (jika tabel pickup_entries sudah dibuat)
+        const pickupSummary = {};
+        try {
+          const pSumRes = await env.DB.prepare(
+            `SELECT kategori,
+                    COALESCE(SUM(jumlah), 0) AS total_qty,
+                    COALESCE(SUM(qty_diambil), 0) AS diambil_qty,
+                    COUNT(*) AS total_rows,
+                    SUM(CASE WHEN status = 'diambil' THEN 1 ELSE 0 END) AS done_rows
+             FROM pickup_entries
+             GROUP BY kategori`
+          ).all();
+          for (const row of (pSumRes.results || [])) {
+            pickupSummary[row.kategori] = {
+              total_qty: Number(row.total_qty || 0),
+              diambil_qty: Number(row.diambil_qty || 0),
+              total_rows: Number(row.total_rows || 0),
+              done_rows: Number(row.done_rows || 0)
+            };
+          }
+        } catch {}
+
         const pendingMap = {};
         for (const r of allReqs) {
           if (r.status === 'pending') {
@@ -448,6 +490,7 @@ export default {
         }
 
         const leadPlotIds = new Set();
+        const minePlotIds = new Set();
         const helpersByPlot = {};
         const pendingJoinsByPlot = {};
         const myHelperPlotMap = {};
@@ -487,6 +530,7 @@ export default {
             p.status === 'dalam_pengiriman' &&
             Boolean(myHelperPlotMap[p.id])
           );
+          if (isLead || isHelper) minePlotIds.add(p.id);
           const { device_token, ...safe } = p;
           return {
             ...safe,
@@ -502,7 +546,41 @@ export default {
           };
         });
 
-        // Permintaan pindah tujuan yang masuk ke HP pemegang rute asal (Tim B)
+        // Lindungi no_wa (hanya untuk Koordinator atau tim yang sedang mengantar rute itu)
+        // dan tempelkan progres loket ke baris Santri / SMP / Pre-Order tanpa mengubah jumlah asli
+        const santriTotal = (pickupSummary.santri_putra?.total_qty || 0) + (pickupSummary.santri_putri?.total_qty || 0);
+        const santriDiambil = (pickupSummary.santri_putra?.diambil_qty || 0) + (pickupSummary.santri_putri?.diambil_qty || 0);
+        const smpTotal = pickupSummary.smp?.total_qty || 0;
+        const smpDiambil = pickupSummary.smp?.diambil_qty || 0;
+        const poSisaTotal = (pickupSummary.po?.total_qty || 0) + (pickupSummary.sisa_bebas?.total_qty || 0);
+        const poSisaDiambil = (pickupSummary.po?.diambil_qty || 0) + (pickupSummary.sisa_bebas?.diambil_qty || 0);
+
+        const allItems = allItemsRaw.map(it => {
+          const canSeeWa = adminOk || minePlotIds.has(it.plotting_id);
+          const n = norm(it.nama);
+          let loket_total = 0;
+          let loket_diambil = 0;
+          if (n === 'santri') {
+            loket_total = santriTotal;
+            loket_diambil = santriDiambil;
+          } else if (n === 'smp') {
+            loket_total = smpTotal;
+            loket_diambil = smpDiambil;
+          } else if (isSisaPoolItem(it)) {
+            loket_total = poSisaTotal;
+            loket_diambil = poSisaDiambil;
+          }
+          return {
+            ...it,
+            no_wa: canSeeWa ? (it.no_wa || '') : '',
+            loket_total,
+            loket_diambil
+          };
+        });
+
+        const itemMap = {};
+        for (const it of allItems) itemMap[it.id] = it;
+
         const incomingTransfers = allReqs
           .filter(r => {
             if (r.status !== 'pending' || Number(r.source_item_id || 0) <= 0) return false;
@@ -548,7 +626,8 @@ export default {
           items: allItems,
           item_requests: allReqs,
           incoming_transfers: incomingTransfers,
-          join_requests: visibleJoins
+          join_requests: visibleJoins,
+          pickup_summary: pickupSummary
         });
       }
 
@@ -1145,231 +1224,294 @@ export default {
       }
 
       // ===== LOKET PENGAMBILAN (/ambil.html) =====
-      if (req.method === 'GET' && path === '/api/pickups') {
+      if (path.startsWith('/api/pickups')) {
         const auth = resolveLoketAuth(req, env);
-        if (!auth.ok) return json({ ok: false, error: 'PIN salah.' }, 401);
-        const kategori = (url.searchParams.get('kategori') || '').trim();
-        if (!PICKUP_CATEGORIES.has(kategori)) return json({ ok: false, error: 'Kategori tidak valid.' }, 400);
-        const res = await env.DB.prepare(
-          `SELECT id, parent_item_id, kategori, nama, kelompok, jumlah, qty_diambil, status,
-                  payment_status, source, external_ref, catatan, diambil_oleh, diambil_at, updated_at
-           FROM pickup_entries
-           WHERE kategori = ?
-           ORDER BY status ASC, kelompok ASC, nama ASC`
-        ).bind(kategori).all();
-        const sisaInfo = (kategori === 'po' || kategori === 'sisa_bebas') ? await getSisaPoolInfo(env) : null;
-        return json({ ok: true, role: auth.role, items: res.results || [], sisa_info: sisaInfo });
-      }
-
-      if (req.method === 'POST' && path === '/api/pickups/mark') {
-        const auth = resolveLoketAuth(req, env);
-        if (!auth.ok) return json({ ok: false, error: 'PIN salah.' }, 401);
-        const body = await req.json().catch(() => ({}));
-        const id = Number(body.id) || 0;
-        const action = String(body.action || '');
-        const petugas = String(body.petugas || '').trim() || (auth.role === 'admin' ? 'Koordinator' : 'Loket');
-        const expectedQty = Number(body.expected_qty_diambil);
-        const qtyAdd = Math.max(0, Math.floor(Number(body.qty_add) || 0));
-
-        if (!id || !['ambil', 'sebagian', 'batal'].includes(action)) {
-          return json({ ok: false, error: 'Parameter tidak valid.' }, 400);
+        if (auth.misconfigured) {
+          return json({ ok: false, error: 'ADMIN_PIN atau LOKET_PIN belum diatur di Cloudflare Workers.' }, 503);
         }
-        const cur = await env.DB.prepare(`SELECT * FROM pickup_entries WHERE id = ?`).bind(id).first();
-        if (!cur) return json({ ok: false, error: 'Data tidak ditemukan.' }, 404);
-
-        const curQty = Number(cur.qty_diambil) || 0;
-        if (!Number.isNaN(expectedQty) && curQty !== expectedQty) {
-          const jam = cur.diambil_at
-            ? new Intl.DateTimeFormat('id-ID', { timeZone: 'Asia/Jakarta', hour: '2-digit', minute: '2-digit' }).format(new Date(cur.diambil_at)) + ' WIB'
-            : '';
-          return json({
-            ok: false,
-            error: `Sudah diperbarui oleh ${cur.diambil_oleh || 'petugas lain'}${jam ? ' pukul ' + jam : ''}.`,
-            item: cur
-          }, 409);
+        if (!auth.ok) {
+          return json({ ok: false, error: 'PIN salah.' }, 401);
         }
 
-        const jumlah = Math.max(1, Number(cur.jumlah) || 1);
-        const now = new Date().toISOString();
-        let nextQty = curQty;
-        let nextStatus = cur.status;
-        let nextBy = petugas;
-        let nextAt = now;
-
-        if (action === 'ambil') {
-          nextQty = jumlah;
-          nextStatus = 'diambil';
-        } else if (action === 'sebagian') {
-          nextQty = Math.min(jumlah, curQty + Math.max(1, qtyAdd));
-          nextStatus = nextQty >= jumlah ? 'diambil' : 'sebagian';
-        } else {
-          nextQty = 0;
-          nextStatus = 'belum';
-          nextBy = '';
-          nextAt = null;
+        if (req.method === 'GET' && path === '/api/pickups') {
+          const kategori = (url.searchParams.get('kategori') || '').trim();
+          if (!PICKUP_CATEGORIES.has(kategori)) return json({ ok: false, error: 'Kategori tidak valid.' }, 400);
+          const res = await env.DB.prepare(
+            `SELECT id, parent_item_id, kategori, nama, kelompok, jumlah, qty_diambil, status,
+                    payment_status, source, external_ref, catatan, diambil_oleh, diambil_at, updated_at
+             FROM pickup_entries
+             WHERE kategori = ?
+             ORDER BY status ASC, kelompok ASC, nama ASC`
+          ).bind(kategori).all();
+          const sisaInfo = (kategori === 'po' || kategori === 'sisa_bebas') ? await getSisaPoolInfo(env) : null;
+          return json({ ok: true, role: auth.role, items: res.results || [], sisa_info: sisaInfo });
         }
 
-        const upd = await env.DB.prepare(
-          `UPDATE pickup_entries
-           SET qty_diambil = ?, status = ?, diambil_oleh = ?, diambil_at = ?, updated_at = ?
-           WHERE id = ? AND qty_diambil = ?`
-        ).bind(nextQty, nextStatus, nextBy, nextAt, now, id, curQty).run();
+        if (req.method === 'POST' && path === '/api/pickups/mark') {
+          const body = await req.json().catch(() => ({}));
+          const id = Number(body.id) || 0;
+          const action = String(body.action || '');
+          const petugas = String(body.petugas || '').trim() || (auth.role === 'admin' ? 'Koordinator' : 'Loket');
+          const expectedQty = Number(body.expected_qty_diambil);
+          const qtyAdd = Math.max(0, Math.floor(Number(body.qty_add) || 0));
 
-        if (!upd.meta?.changes) {
-          const latest = await env.DB.prepare(`SELECT * FROM pickup_entries WHERE id = ?`).bind(id).first();
-          return json({
-            ok: false,
-            error: `Data baru saja diubah oleh ${latest?.diambil_oleh || 'petugas lain'}. Silakan cek ulang.`,
-            item: latest
-          }, 409);
-        }
+          if (!id || !['ambil', 'sebagian', 'batal'].includes(action)) {
+            return json({ ok: false, error: 'Parameter tidak valid.' }, 400);
+          }
+          const cur = await env.DB.prepare(`SELECT * FROM pickup_entries WHERE id = ?`).bind(id).first();
+          if (!cur) return json({ ok: false, error: 'Data tidak ditemukan.' }, 404);
 
-        const item = await env.DB.prepare(`SELECT * FROM pickup_entries WHERE id = ?`).bind(id).first();
-        return json({ ok: true, item });
-      }
-
-      if (req.method === 'POST' && path === '/api/pickups/add') {
-        const auth = resolveLoketAuth(req, env);
-        if (!auth.ok) return json({ ok: false, error: 'PIN salah.' }, 401);
-        const body = await req.json().catch(() => ({}));
-        const kategori = String(body.kategori || '').trim();
-        const nama = String(body.nama || '').trim();
-        const kelompok = String(body.kelompok || '').trim();
-        const jumlah = Math.max(1, Math.floor(Number(body.jumlah) || 1));
-        const paymentStatus = ['lunas', 'belum_lunas', 'cod'].includes(body.payment_status)
-          ? body.payment_status : 'lunas';
-        const catatan = String(body.catatan || '').trim();
-        const parentItemId = Number(body.parent_item_id) || 0;
-        const allowOverride = auth.role === 'admin' && Boolean(body.override);
-
-        if (!PICKUP_CATEGORIES.has(kategori) || !nama) {
-          return json({ ok: false, error: 'Kategori dan nama wajib diisi.' }, 400);
-        }
-
-        if (kategori === 'sisa_bebas' && !allowOverride) {
-          const si = await getSisaPoolInfo(env);
-          if (jumlah > si.remaining) {
+          const curQty = Number(cur.qty_diambil) || 0;
+          if (!Number.isNaN(expectedQty) && curQty !== expectedQty) {
+            const jam = cur.diambil_at
+              ? new Intl.DateTimeFormat('id-ID', { timeZone: 'Asia/Jakarta', hour: '2-digit', minute: '2-digit' }).format(new Date(cur.diambil_at)) + ' WIB'
+              : '';
             return json({
               ok: false,
-              error: `Stok Sisa Bebas tidak cukup (tersisa ${si.remaining} pcs).`
+              error: `Sudah diperbarui oleh ${cur.diambil_oleh || 'petugas lain'}${jam ? ' pukul ' + jam : ''}.`,
+              item: cur
+            }, 409);
+          }
+
+          // Batasi batal untuk Petugas Loket: hanya milik sendiri & maksimal 10 menit
+          if (action === 'batal' && auth.role !== 'admin') {
+            const takenMs = cur.diambil_at ? Date.parse(cur.diambil_at) : 0;
+            if (cur.diambil_oleh && norm(cur.diambil_oleh) !== norm(petugas)) {
+              return json({
+                ok: false,
+                error: `Hanya "${cur.diambil_oleh}" atau Koordinator yang dapat membatalkan pengambilan ini.`
+              }, 403);
+            }
+            if (!takenMs || (Date.now() - takenMs) > 10 * 60 * 1000) {
+              return json({
+                ok: false,
+                error: 'Batas waktu batal petugas (10 menit) sudah lewat. Hubungi Koordinator untuk membatalkan.'
+              }, 403);
+            }
+          }
+
+          const jumlah = Math.max(1, Number(cur.jumlah) || 1);
+          const now = new Date().toISOString();
+          let nextQty = curQty;
+          let nextStatus = cur.status;
+          let nextBy = petugas;
+          let nextAt = now;
+
+          if (action === 'ambil') {
+            nextQty = jumlah;
+            nextStatus = 'diambil';
+          } else if (action === 'sebagian') {
+            nextQty = Math.min(jumlah, curQty + Math.max(1, qtyAdd));
+            nextStatus = nextQty >= jumlah ? 'diambil' : 'sebagian';
+          } else {
+            nextQty = 0;
+            nextStatus = 'belum';
+            nextBy = '';
+            nextAt = null;
+          }
+
+          const upd = await env.DB.prepare(
+            `UPDATE pickup_entries
+             SET qty_diambil = ?, status = ?, diambil_oleh = ?, diambil_at = ?, updated_at = ?
+             WHERE id = ? AND qty_diambil = ?`
+          ).bind(nextQty, nextStatus, nextBy, nextAt, now, id, curQty).run();
+
+          if (!upd.meta?.changes) {
+            const latest = await env.DB.prepare(`SELECT * FROM pickup_entries WHERE id = ?`).bind(id).first();
+            return json({
+              ok: false,
+              error: `Data baru saja diubah oleh ${latest?.diambil_oleh || 'petugas lain'}. Silakan cek ulang.`,
+              item: latest
+            }, 409);
+          }
+
+          const item = await env.DB.prepare(`SELECT * FROM pickup_entries WHERE id = ?`).bind(id).first();
+          return json({ ok: true, item });
+        }
+
+        if (req.method === 'POST' && path === '/api/pickups/add') {
+          const body = await req.json().catch(() => ({}));
+          const kategori = String(body.kategori || '').trim();
+          const nama = String(body.nama || '').trim();
+          const kelompok = String(body.kelompok || '').trim();
+          const jumlah = Math.max(1, Math.floor(Number(body.jumlah) || 1));
+          const paymentStatus = ['lunas', 'belum_lunas', 'cod'].includes(body.payment_status)
+            ? body.payment_status : 'lunas';
+          const catatan = String(body.catatan || '').trim();
+          const parentItemId = Number(body.parent_item_id) || 0;
+          const allowOverride = auth.role === 'admin' && Boolean(body.override);
+
+          if (!PICKUP_CATEGORIES.has(kategori) || !nama) {
+            return json({ ok: false, error: 'Kategori dan nama wajib diisi.' }, 400);
+          }
+
+          if (kategori === 'sisa_bebas' && !allowOverride) {
+            const si = await getSisaPoolInfo(env);
+            if (jumlah > si.remaining) {
+              return json({
+                ok: false,
+                error: `Stok Sisa Bebas tidak cukup (tersisa ${si.remaining} pcs).`
+              }, 400);
+            }
+          }
+
+          const now = new Date().toISOString();
+          const ins = await env.DB.prepare(
+            `INSERT INTO pickup_entries
+              (parent_item_id, kategori, nama, kelompok, jumlah, qty_diambil, status, payment_status, source, external_ref, catatan, created_at, updated_at)
+             VALUES (?, ?, ?, ?, ?, 0, 'belum', ?, 'lokal', '', ?, ?, ?)`
+          ).bind(parentItemId, kategori, nama, kelompok, jumlah, paymentStatus, catatan, now, now).run();
+
+          const item = await env.DB.prepare(`SELECT * FROM pickup_entries WHERE id = ?`).bind(ins.meta?.last_row_id).first();
+          const sisaInfo = (kategori === 'po' || kategori === 'sisa_bebas') ? await getSisaPoolInfo(env) : null;
+          return json({ ok: true, item, sisa_info: sisaInfo });
+        }
+
+        if (req.method === 'POST' && path === '/api/pickups/edit') {
+          if (auth.role !== 'admin') return json({ ok: false, error: 'Khusus Koordinator.' }, 403);
+          const body = await req.json().catch(() => ({}));
+          const id = Number(body.id) || 0;
+          const nama = String(body.nama || '').trim();
+          const kelompok = String(body.kelompok || '').trim();
+          const jumlah = Math.max(1, Math.floor(Number(body.jumlah) || 1));
+          const paymentStatus = ['lunas', 'belum_lunas', 'cod'].includes(body.payment_status)
+            ? body.payment_status : 'lunas';
+          const catatan = String(body.catatan || '').trim();
+
+          if (!id || !nama) return json({ ok: false, error: 'ID dan nama wajib diisi.' }, 400);
+          const cur = await env.DB.prepare(`SELECT * FROM pickup_entries WHERE id = ?`).bind(id).first();
+          if (!cur) return json({ ok: false, error: 'Data tidak ditemukan.' }, 404);
+
+          const nextQty = Math.min(jumlah, Number(cur.qty_diambil) || 0);
+          const nextStatus = nextQty <= 0 ? 'belum' : nextQty >= jumlah ? 'diambil' : 'sebagian';
+          const now = new Date().toISOString();
+
+          await env.DB.prepare(
+            `UPDATE pickup_entries
+             SET nama = ?, kelompok = ?, jumlah = ?, qty_diambil = ?, status = ?, payment_status = ?, catatan = ?, updated_at = ?
+             WHERE id = ?`
+          ).bind(nama, kelompok, jumlah, nextQty, nextStatus, paymentStatus, catatan, now, id).run();
+
+          const item = await env.DB.prepare(`SELECT * FROM pickup_entries WHERE id = ?`).bind(id).first();
+          const sisaInfo = (item?.kategori === 'po' || item?.kategori === 'sisa_bebas') ? await getSisaPoolInfo(env) : null;
+          return json({ ok: true, item, sisa_info: sisaInfo });
+        }
+
+        if (req.method === 'POST' && path === '/api/pickups/delete') {
+          if (auth.role !== 'admin') return json({ ok: false, error: 'Khusus Koordinator.' }, 403);
+          const body = await req.json().catch(() => ({}));
+          const id = Number(body.id) || 0;
+          if (!id) return json({ ok: false, error: 'ID wajib diisi.' }, 400);
+          const cur = await env.DB.prepare(`SELECT kategori FROM pickup_entries WHERE id = ?`).bind(id).first();
+          if (!cur) return json({ ok: false, error: 'Data tidak ditemukan.' }, 404);
+
+          await env.DB.prepare(`DELETE FROM pickup_entries WHERE id = ?`).bind(id).run();
+          const sisaInfo = (cur.kategori === 'po' || cur.kategori === 'sisa_bebas') ? await getSisaPoolInfo(env) : null;
+          return json({ ok: true, sisa_info: sisaInfo });
+        }
+
+        if (req.method === 'POST' && path === '/api/pickups/import-csv') {
+          if (auth.role !== 'admin') return json({ ok: false, error: 'Khusus Koordinator.' }, 403);
+          const body = await req.json().catch(() => ({}));
+          const kategori = String(body.kategori || '').trim();
+          const raw = String(body.text || '').trim();
+
+          if (!PICKUP_CATEGORIES.has(kategori)) return json({ ok: false, error: 'Kategori tidak valid.' }, 400);
+          if (!raw) return json({ ok: false, error: 'Data CSV kosong.' }, 400);
+
+          // Anti-duplikat: cek (nama, kelompok) yang sudah ada di kategori ini
+          const existingRes = await env.DB.prepare(
+            `SELECT nama, kelompok FROM pickup_entries WHERE kategori = ?`
+          ).bind(kategori).all();
+          const seenKeys = new Set(
+            (existingRes.results || []).map(r => `${norm(r.nama)}|${norm(r.kelompok)}`)
+          );
+
+          const delimiter = detectDelimiter(raw);
+          const lines = raw.split(/\r?\n/).map(l => l.trim()).filter(Boolean);
+          if (lines.length === 0) return json({ ok: false, error: 'Tidak ada baris data.' }, 400);
+
+          const firstCols = parseCSVLine(lines[0], delimiter).map(norm);
+          const hasHeader = firstCols.some(c => c.includes('nama') || c.includes('santri') || c.includes('kamar') || c.includes('kelas'));
+          const startIdx = hasHeader ? 1 : 0;
+          const now = new Date().toISOString();
+
+          const stmts = [];
+          let skippedDuplicates = 0;
+          let addedQty = 0;
+          for (let i = startIdx; i < lines.length; i++) {
+            const cols = parseCSVLine(lines[i], delimiter);
+            const nama = (cols[0] || '').trim();
+            const kelompok = (cols[1] || '').trim();
+            const jumlah = Math.max(1, Math.floor(Number(cols[2] || 1) || 1));
+            const payRaw = norm(cols[3] || 'lunas');
+            const paymentStatus = payRaw.includes('cod')
+              ? 'cod'
+              : payRaw.includes('belum')
+                ? 'belum_lunas'
+                : 'lunas';
+            const catatan = (cols[4] || '').trim();
+            if (!nama) continue;
+
+            const dupKey = `${norm(nama)}|${norm(kelompok)}`;
+            if (seenKeys.has(dupKey)) {
+              skippedDuplicates++;
+              continue;
+            }
+            seenKeys.add(dupKey);
+            addedQty += jumlah;
+
+            stmts.push(
+              env.DB.prepare(
+                `INSERT INTO pickup_entries
+                  (parent_item_id, kategori, nama, kelompok, jumlah, qty_diambil, status, payment_status, source, external_ref, catatan, created_at, updated_at)
+                 VALUES (0, ?, ?, ?, ?, 0, 'belum', ?, 'csv', '', ?, ?, ?)`
+              ).bind(kategori, nama, kelompok, jumlah, paymentStatus, catatan, now, now)
+            );
+          }
+
+          if (stmts.length === 0) {
+            return json({
+              ok: false,
+              error: skippedDuplicates > 0
+                ? `Semua ${skippedDuplicates} data sudah ada (duplikat dilewati).`
+                : 'Tidak ada baris valid. Format: nama, kamar/kelas, jumlah, status_bayar, catatan'
             }, 400);
           }
+
+          for (let i = 0; i < stmts.length; i += 100) {
+            await env.DB.batch(stmts.slice(i, i + 100));
+          }
+
+          const sisaInfo = (kategori === 'po' || kategori === 'sisa_bebas') ? await getSisaPoolInfo(env) : null;
+          let quotaWarning = '';
+          if (sisaInfo && kategori === 'sisa_bebas' && sisaInfo.po_total + sisaInfo.sisa_used > sisaInfo.pool_total) {
+            quotaWarning = `Perhatian: total PO + Sisa Bebas (${sisaInfo.po_total + sisaInfo.sisa_used}) melebihi kuota induk Pre-Order (${sisaInfo.pool_total}).`;
+          }
+          return json({ ok: true, imported: stmts.length, added_qty: addedQty, skipped_duplicates: skippedDuplicates, quota_warning: quotaWarning, sisa_info: sisaInfo });
         }
 
-        const now = new Date().toISOString();
-        const ins = await env.DB.prepare(
-          `INSERT INTO pickup_entries
-            (parent_item_id, kategori, nama, kelompok, jumlah, qty_diambil, status, payment_status, source, external_ref, catatan, created_at, updated_at)
-           VALUES (?, ?, ?, ?, ?, 0, 'belum', ?, 'lokal', '', ?, ?, ?)`
-        ).bind(parentItemId, kategori, nama, kelompok, jumlah, paymentStatus, catatan, now, now).run();
-
-        const item = await env.DB.prepare(`SELECT * FROM pickup_entries WHERE id = ?`).bind(ins.meta?.last_row_id).first();
-        const sisaInfo = (kategori === 'po' || kategori === 'sisa_bebas') ? await getSisaPoolInfo(env) : null;
-        return json({ ok: true, item, sisa_info: sisaInfo });
-      }
-
-      if (req.method === 'POST' && path === '/api/pickups/edit') {
-        const auth = resolveLoketAuth(req, env);
-        if (!auth.ok || auth.role !== 'admin') return json({ ok: false, error: 'Khusus Koordinator.' }, 403);
-        const body = await req.json().catch(() => ({}));
-        const id = Number(body.id) || 0;
-        const nama = String(body.nama || '').trim();
-        const kelompok = String(body.kelompok || '').trim();
-        const jumlah = Math.max(1, Math.floor(Number(body.jumlah) || 1));
-        const paymentStatus = ['lunas', 'belum_lunas', 'cod'].includes(body.payment_status)
-          ? body.payment_status : 'lunas';
-        const catatan = String(body.catatan || '').trim();
-
-        if (!id || !nama) return json({ ok: false, error: 'ID dan nama wajib diisi.' }, 400);
-        const cur = await env.DB.prepare(`SELECT * FROM pickup_entries WHERE id = ?`).bind(id).first();
-        if (!cur) return json({ ok: false, error: 'Data tidak ditemukan.' }, 404);
-
-        const nextQty = Math.min(jumlah, Number(cur.qty_diambil) || 0);
-        const nextStatus = nextQty <= 0 ? 'belum' : nextQty >= jumlah ? 'diambil' : 'sebagian';
-        const now = new Date().toISOString();
-
-        await env.DB.prepare(
-          `UPDATE pickup_entries
-           SET nama = ?, kelompok = ?, jumlah = ?, qty_diambil = ?, status = ?, payment_status = ?, catatan = ?, updated_at = ?
-           WHERE id = ?`
-        ).bind(nama, kelompok, jumlah, nextQty, nextStatus, paymentStatus, catatan, now, id).run();
-
-        const item = await env.DB.prepare(`SELECT * FROM pickup_entries WHERE id = ?`).bind(id).first();
-        const sisaInfo = (item?.kategori === 'po' || item?.kategori === 'sisa_bebas') ? await getSisaPoolInfo(env) : null;
-        return json({ ok: true, item, sisa_info: sisaInfo });
-      }
-
-      if (req.method === 'POST' && path === '/api/pickups/delete') {
-        const auth = resolveLoketAuth(req, env);
-        if (!auth.ok || auth.role !== 'admin') return json({ ok: false, error: 'Khusus Koordinator.' }, 403);
-        const body = await req.json().catch(() => ({}));
-        const id = Number(body.id) || 0;
-        if (!id) return json({ ok: false, error: 'ID wajib diisi.' }, 400);
-        const cur = await env.DB.prepare(`SELECT kategori FROM pickup_entries WHERE id = ?`).bind(id).first();
-        if (!cur) return json({ ok: false, error: 'Data tidak ditemukan.' }, 404);
-
-        await env.DB.prepare(`DELETE FROM pickup_entries WHERE id = ?`).bind(id).run();
-        const sisaInfo = (cur.kategori === 'po' || cur.kategori === 'sisa_bebas') ? await getSisaPoolInfo(env) : null;
-        return json({ ok: true, sisa_info: sisaInfo });
-      }
-
-      if (req.method === 'POST' && path === '/api/pickups/import-csv') {
-        const auth = resolveLoketAuth(req, env);
-        if (!auth.ok || auth.role !== 'admin') return json({ ok: false, error: 'Khusus Koordinator.' }, 403);
-        const body = await req.json().catch(() => ({}));
-        const kategori = String(body.kategori || '').trim();
-        const raw = String(body.text || '').trim();
-
-        if (!PICKUP_CATEGORIES.has(kategori)) return json({ ok: false, error: 'Kategori tidak valid.' }, 400);
-        if (!raw) return json({ ok: false, error: 'Data CSV kosong.' }, 400);
-
-        const delimiter = detectDelimiter(raw);
-        const lines = raw.split(/\r?\n/).map(l => l.trim()).filter(Boolean);
-        if (lines.length === 0) return json({ ok: false, error: 'Tidak ada baris data.' }, 400);
-
-        const firstCols = parseCSVLine(lines[0], delimiter).map(norm);
-        const hasHeader = firstCols.some(c => c.includes('nama') || c.includes('santri') || c.includes('kamar') || c.includes('kelas'));
-        const startIdx = hasHeader ? 1 : 0;
-        const now = new Date().toISOString();
-
-        const stmts = [];
-        for (let i = startIdx; i < lines.length; i++) {
-          const cols = parseCSVLine(lines[i], delimiter);
-          const nama = (cols[0] || '').trim();
-          const kelompok = (cols[1] || '').trim();
-          const jumlah = Math.max(1, Math.floor(Number(cols[2] || 1) || 1));
-          const payRaw = norm(cols[3] || 'lunas');
-          const paymentStatus = payRaw.includes('cod')
-            ? 'cod'
-            : payRaw.includes('belum')
-              ? 'belum_lunas'
-              : 'lunas';
-          const catatan = (cols[4] || '').trim();
-          if (!nama) continue;
-
-          stmts.push(
-            env.DB.prepare(
-              `INSERT INTO pickup_entries
-                (parent_item_id, kategori, nama, kelompok, jumlah, qty_diambil, status, payment_status, source, external_ref, catatan, created_at, updated_at)
-               VALUES (0, ?, ?, ?, ?, 0, 'belum', ?, 'csv', '', ?, ?, ?)`
-            ).bind(kategori, nama, kelompok, jumlah, paymentStatus, catatan, now, now)
-          );
+        if (req.method === 'POST' && path === '/api/pickups/clear-category') {
+          if (auth.role !== 'admin') return json({ ok: false, error: 'Khusus Koordinator.' }, 403);
+          const body = await req.json().catch(() => ({}));
+          const kategori = String(body.kategori || '').trim();
+          if (!PICKUP_CATEGORIES.has(kategori)) return json({ ok: false, error: 'Kategori tidak valid.' }, 400);
+          if (String(body.confirm || '').trim() !== 'HAPUS') {
+            return json({ ok: false, error: 'Konfirmasi HAPUS tidak sesuai.' }, 400);
+          }
+          const del = await env.DB.prepare(`DELETE FROM pickup_entries WHERE kategori = ?`).bind(kategori).run();
+          const sisaInfo = (kategori === 'po' || kategori === 'sisa_bebas') ? await getSisaPoolInfo(env) : null;
+          return json({ ok: true, deleted: Number(del.meta?.changes || 0), sisa_info: sisaInfo });
         }
 
-        if (stmts.length === 0) {
-          return json({ ok: false, error: 'Tidak ada baris valid. Format: nama, kamar/kelas, jumlah, status_bayar, catatan' }, 400);
-        }
-
-        for (let i = 0; i < stmts.length; i += 100) {
-          await env.DB.batch(stmts.slice(i, i + 100));
-        }
-
-        const sisaInfo = (kategori === 'po' || kategori === 'sisa_bebas') ? await getSisaPoolInfo(env) : null;
-        return json({ ok: true, imported: stmts.length, sisa_info: sisaInfo });
+        return json({ ok: false, error: 'Endpoint loket tidak ditemukan.' }, 404);
       }
 
       // ===== ADMIN / KOORDINATOR ROUTES =====
       if (path.startsWith('/api/admin/')) {
+        if (!String(env.ADMIN_PIN || '').trim()) {
+          return json({ ok: false, error: 'ADMIN_PIN belum diatur di Cloudflare Workers.' }, 503);
+        }
         if (!isAdmin(req, env)) {
           return json({ ok: false, error: 'PIN Koordinator salah atau kosong.' }, 401);
         }
