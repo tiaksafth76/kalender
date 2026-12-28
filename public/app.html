@@ -132,7 +132,7 @@
       display: flex; align-items: center; justify-content: center; padding: 16px; z-index: 99;
     }
     .sync-dot { font-size: 11px; color: var(--muted); white-space: nowrap; }
-    .transfer-list { max-height: 220px; overflow-y: auto; border: 1px solid var(--line); border-radius: 10px; margin-top: 6px; }
+    .transfer-list { max-height: 240px; overflow-y: auto; border: 1px solid var(--line); border-radius: 10px; margin-top: 6px; }
     .transfer-row {
       display: flex; justify-content: space-between; align-items: center; gap: 8px;
       padding: 9px 10px; border-bottom: 1px solid var(--line); font-size: 12.5px;
@@ -176,6 +176,9 @@
 
       <!-- KARTU PERMINTAAN GABUNG (KHUSUS PEMEGANG RUTE AWAL) -->
       <div id="joinReqBanner" class="card join-card hidden"></div>
+
+      <!-- KARTU PERMINTAAN PINDAH TUJUAN (KHUSUS PEMEGANG RUTE ASAL) -->
+      <div id="incomingTransferBanner" class="card join-card hidden"></div>
 
       <div id="pendingReqBanner" class="card hidden"></div>
 
@@ -253,24 +256,27 @@
     </div>
   </div>
 
-  <!-- MODAL AJUKAN TUJUAN (2 MODE: PINDAH DARI PLOTINGAN LAIN vs ALAMAT BARU) -->
+  <!-- MODAL AJUKAN TUJUAN -->
   <div id="reqModal" class="modal-bg hidden">
     <div class="card" style="width:100%;max-width:460px;margin:0;">
-      <h2>Ajukan Tujuan ke Rute Ini</h2>
-      <div class="meta">Masuk ke antrean <b>ACC Koordinator</b> (mencegah data dobel & menjaga total 1.500).</div>
+      <h2>Ambil / Ajukan Tujuan ke Rute Ini</h2>
       <div class="mode-tabs">
         <button id="tabReqTransfer" class="active" type="button">Dari Plotingan Lain</button>
         <button id="tabReqNew" type="button">Alamat Baru</button>
       </div>
 
-      <!-- MODE 1: PINDAH DARI PLOTINGAN LAIN -->
+      <!-- MODE 1: AMBIL / PINDAH DARI PLOTINGAN LAIN -->
       <div id="boxReqTransfer">
+        <div class="meta" style="margin-bottom:6px;">
+          Jika plotingan asal <b>belum diambil</b>, tujuan langsung berpindah tanpa ACC. Jika <b>sedang diantar</b>, menunggu ACC pemegang rute asal.
+        </div>
         <input id="rqTransferSearch" placeholder="Cari nama tujuan / area dari plotingan lain..." />
         <div id="rqTransferList" class="transfer-list"></div>
       </div>
 
       <!-- MODE 2: ALAMAT BARU -->
       <div id="boxReqNew" class="hidden">
+        <div class="meta" style="margin-bottom:4px;">Alamat baru masuk ke antrean <b>ACC Koordinator</b>.</div>
         <label>Jenis</label>
         <select id="rqJenis"><option value="rumah">Rumah</option><option value="lembaga">Lembaga</option></select>
         <label>Nama Tujuan</label>
@@ -312,6 +318,11 @@
 const $ = id => document.getElementById(id);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, m => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[m]));
 const norm = s => String(s || '').trim().toLowerCase();
+
+function isSisaPoolItem(item) {
+  if (!item) return false;
+  return norm(item.nama) === 'pre-order' || norm(item.area).includes('sisa');
+}
 
 function parseWIBToMs(str) {
   const m = String(str || '').match(/(\d{4})-(\d{2})-(\d{2})\s+(\d{2}):(\d{2}):(\d{2})/);
@@ -359,7 +370,7 @@ let activeTab = params.get('tab') || (session.mode === 'courier' ? 'rute' : 'das
 let activePlotId = Number(params.get('plot') || session.activePlotId || 0);
 let ruteFilter = 'all';
 let dashFilter = 'all';
-let state = { plottings: [], items: [], item_requests: [], join_requests: [], server_time_wib: '' };
+let state = { plottings: [], items: [], item_requests: [], incoming_transfers: [], join_requests: [], server_time_wib: '' };
 let pollTimer = null;
 let lastWaSummary = '';
 
@@ -469,6 +480,7 @@ function renderRute() {
     $('stopsWrap').innerHTML = '';
     $('pendingReqBanner').classList.add('hidden');
     $('joinReqBanner').classList.add('hidden');
+    $('incomingTransferBanner').classList.add('hidden');
     return;
   }
 
@@ -567,21 +579,54 @@ function renderRute() {
     joinBox.classList.add('hidden');
   }
 
+  // KARTU PERMINTAAN PINDAH TUJUAN DARI RUTE INI (KHUSUS PEMEGANG RUTE ASAL / TIM B)
+  const incBox = $('incomingTransferBanner');
+  const incoming = plot.is_lead
+    ? (state.incoming_transfers || []).filter(t => t.source_plotting_id === plot.id)
+    : [];
+  if (incoming.length) {
+    incBox.classList.remove('hidden');
+    incBox.innerHTML = `
+      <div style="font-weight:800;font-size:13.5px;margin-bottom:8px;color:#92400e;">Permintaan Ambil Tujuan dari Rute Ini (${incoming.length})</div>
+      ${incoming.map(t => `
+        <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;padding:8px 0;border-top:1px solid #fde68a;">
+          <div>
+            <b>${esc(t.nama)}</b> (${t.jumlah} pcs)
+            <div class="meta">Diminta oleh: <b>${esc(t.requested_by)}</b> (ke <b>${esc(t.target_plot_name)}</b>)</div>
+            ${t.catatan ? `<div class="meta">Catatan: ${esc(t.catatan)}</div>` : ''}
+          </div>
+          <div style="display:flex;gap:6px;">
+            <button class="btn btn-ok btn-sm" type="button" data-tacc="${t.id}">ACC Pindah</button>
+            <button class="btn btn-danger btn-sm" type="button" data-trej="${t.id}">Tolak</button>
+          </div>
+        </div>
+      `).join('')}
+    `;
+    incBox.querySelectorAll('[data-tacc]').forEach(b => b.onclick = () => decideTransfer(Number(b.dataset.tacc), 'approve'));
+    incBox.querySelectorAll('[data-trej]').forEach(b => b.onclick = () => decideTransfer(Number(b.dataset.trej), 'reject'));
+  } else {
+    incBox.classList.add('hidden');
+  }
+
   const pReqs = state.item_requests.filter(r => r.plotting_id === plot.id);
   const banner = $('pendingReqBanner');
   if (pReqs.length) {
     banner.classList.remove('hidden');
     banner.innerHTML = `
       <div style="font-weight:800;font-size:13px;margin-bottom:6px;">Status Pengajuan Tujuan</div>
-      ${pReqs.map(r => `
-        <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;padding:6px 0;border-bottom:1px solid var(--line);font-size:12.5px;">
-          <div>
-            <b>${esc(r.nama)}</b> (${r.jumlah} pcs)${Number(r.source_item_id || 0) > 0 ? ' • <span class="badge b-lintas">Pindah Rute</span>' : ''} •
-            ${r.status === 'pending' ? `<span class="badge b-pending">Menunggu ACC Koor</span>` : `<span class="badge b-warn">Ditolak: ${esc(r.admin_note || '-')}</span>`}
+      ${pReqs.map(r => {
+        const isTrf = Number(r.source_item_id || 0) > 0;
+        const waitLabel = isTrf ? 'Menunggu ACC Tim Asal' : 'Menunggu ACC Koor';
+        return `
+          <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;padding:6px 0;border-bottom:1px solid var(--line);font-size:12.5px;">
+            <div>
+              <b>${esc(r.nama)}</b> (${r.jumlah} pcs)${isTrf ? ' • <span class="badge b-lintas">Ambil Lintas Rute</span>' : ''} •
+              ${r.status === 'pending' ? `<span class="badge b-pending">${waitLabel}</span>` : `<span class="badge b-warn">Ditolak: ${esc(r.admin_note || '-')}</span>`}
+            </div>
+            ${(r.status === 'pending' && canEdit) ? `<button class="btn btn-ghost btn-sm" data-cancelreq="${r.id}" type="button">Batalkan</button>` : ''}
           </div>
-          ${(r.status === 'pending' && canEdit) ? `<button class="btn btn-ghost btn-sm" data-cancelreq="${r.id}" type="button">Batalkan</button>` : ''}
-        </div>
-      `).join('')}
+        `;
+      }).join('')}
     `;
     banner.querySelectorAll('[data-cancelreq]').forEach(b => {
       b.onclick = () => cancelReq(Number(b.dataset.cancelreq));
@@ -669,6 +714,28 @@ async function decideJoin(id, action) {
   } catch (e) { toast(e.message, 'err'); }
 }
 
+async function decideTransfer(id, action) {
+  try {
+    const res = await api('/api/decide-transfer', 'POST', {
+      id,
+      action,
+      device_token: getDeviceToken(),
+      actor_names: session.actors || []
+    });
+    if (res.auto_finished) {
+      showThanksModal(res.team || session.actors || [], '');
+      return;
+    }
+    toast(action === 'approve'
+      ? `"${res.item_nama}" berhasil diserahkan ke ${res.requested_by}!`
+      : `Permintaan "${res.item_nama}" dari ${res.requested_by} ditolak.`);
+    await loadState();
+  } catch (e) {
+    toast(e.message, 'err');
+    await loadState();
+  }
+}
+
 async function handleLeaveJoin(plot) {
   if (!confirm(`Keluar dari rute "${plot.nama_rute}"? Rute utama tetap berjalan untuk pemegang awal.`)) return;
   try {
@@ -722,6 +789,7 @@ function renderTransferCandidates() {
   const candidates = state.items.filter(i => {
     if (i.plotting_id === activePlotId) return false;
     if (i.status === 'terkirim') return false;
+    if (isSisaPoolItem(i)) return false;
     if (q) {
       const pName = state.plottings.find(p => p.id === i.plotting_id)?.nama_rute || '';
       if (!norm(i.nama + ' ' + i.area + ' ' + pName).includes(q)) return false;
@@ -736,14 +804,18 @@ function renderTransferCandidates() {
   }
 
   box.innerHTML = candidates.map(i => {
-    const pName = state.plottings.find(p => p.id === i.plotting_id)?.nama_rute || '-';
+    const srcPlot = state.plottings.find(p => p.id === i.plotting_id);
+    const pName = srcPlot?.nama_rute || '-';
+    const isBusy = srcPlot?.status === 'dalam_pengiriman';
     return `
       <div class="transfer-row">
         <div>
           <b>${esc(i.nama)}</b> (${i.jumlah} pcs)
-          <div class="meta">Asal: <b>${esc(pName)}</b> • ${esc(i.area || '-')}</div>
+          <div class="meta">Asal: <b>${esc(pName)}</b> • ${isBusy ? 'Sedang diantar' : 'Belum diambil'}</div>
         </div>
-        <button class="btn btn-primary btn-sm" type="button" data-trf="${i.id}">Ajukan Pindah</button>
+        <button class="btn ${isBusy ? 'btn-warn' : 'btn-ok'} btn-sm" type="button" data-trf="${i.id}">
+          ${isBusy ? 'Minta ACC Tim' : 'Ambil Langsung'}
+        </button>
       </div>
     `;
   }).join('');
@@ -755,10 +827,24 @@ function renderTransferCandidates() {
 async function sendTransferReq(sourceItemId) {
   const item = state.items.find(x => x.id === sourceItemId);
   if (!item) return;
-  const note = prompt(`Catatan pindah "${item.nama}" (opsional):`, 'Sekalian satu jalur');
-  if (note === null) return;
+  const srcPlot = state.plottings.find(p => p.id === item.plotting_id);
+  const isBusy = srcPlot?.status === 'dalam_pengiriman';
+  const qty = Math.max(1, Number(item.jumlah || 1));
+
+  if (qty > 10) {
+    const okLarge = confirm(`Perhatian: tujuan "${item.nama}" berisi ${qty} kalender.\n\nYakin ingin mengambilnya ke rute kamu?`);
+    if (!okLarge) return;
+  }
+
+  let note = '';
+  if (isBusy) {
+    const n = prompt(`Kirim permintaan ke pemegang "${srcPlot?.nama_rute}" untuk mengambil "${item.nama}".\nCatatan (opsional):`, 'Sekalian satu jalur');
+    if (n === null) return;
+    note = n;
+  }
+
   try {
-    await api('/api/request-item', 'POST', {
+    const res = await api('/api/request-item', 'POST', {
       plotting_id: activePlotId,
       device_token: getDeviceToken(),
       actor_names: session.actors || [],
@@ -766,7 +852,11 @@ async function sendTransferReq(sourceItemId) {
       catatan: note
     });
     $('reqModal').classList.add('hidden');
-    toast('Pengajuan pindah rute dikirim! Menunggu ACC Koordinator.');
+    if (res.mode === 'transferred_direct') {
+      toast(`Berhasil! "${res.item_nama}" langsung masuk ke rute kamu (sinkron ke semua HP).`);
+    } else {
+      toast(`Permintaan dikirim ke pemegang rute "${res.from_plot}". Menunggu ACC mereka.`);
+    }
     await loadState();
   } catch (e) { toast(e.message, 'err'); }
 }
