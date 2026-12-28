@@ -35,14 +35,14 @@
     .wrap { max-width: 720px; margin: 0 auto; padding: 14px 14px 60px; }
     header {
       display: flex; align-items: center; justify-content: space-between;
-      gap: 10px; padding: 6px 0 14px;
+      gap: 10px; padding: 6px 0 14px; flex-wrap: wrap;
     }
     .brand-title { font-size: 18px; font-weight: 800; letter-spacing: -0.02em; }
     .brand-sub { font-size: 12px; color: var(--muted); }
     .btn-link {
       background: #fff; border: 1px solid var(--line); color: var(--ink);
       padding: 8px 12px; border-radius: 10px; font-size: 13px; font-weight: 600;
-      cursor: pointer; text-decoration: none;
+      cursor: pointer; text-decoration: none; white-space: nowrap;
     }
     .btn-link.active { background: var(--ink); color: #fff; border-color: var(--ink); }
     .card {
@@ -145,7 +145,8 @@
         <div class="brand-title">Checklist Antar Kalender</div>
         <div class="brand-sub">Halaman 1 • Masuk Pengantar & Koordinator</div>
       </div>
-      <div style="display:flex; gap:6px;">
+      <div style="display:flex; gap:6px; flex-wrap:wrap;">
+        <a class="btn-link" href="/ambil.html">Loket Ambil</a>
         <button id="btnViewDash" class="btn-link" type="button">Lihat Dashboard</button>
         <button id="btnToggleKoor" class="btn-link" type="button">Koordinator</button>
       </div>
@@ -1124,249 +1125,3 @@ function downloadCsv(filename, rows) {
   const csv = rows.map(r => r.map(v => `"${String(v ?? '').replace(/"/g, '""')}"`).join(',')).join('\n');
   const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
   const a = document.createElement('a');
-  a.href = URL.createObjectURL(blob);
-  a.download = filename;
-  a.click();
-}
-
-function exportRecapCsv() {
-  const rows = [['Plotingan', 'Tim Utama', 'Tim Bantuan', 'Kendaraan', 'Tarif', 'Status', 'Jam Ambil', 'Jam Selesai']];
-  for (const p of state.plottings) {
-    rows.push([
-      p.nama_rute,
-      [p.petugas, p.petugas_2, p.petugas_3].filter(Boolean).join(' / '),
-      formatHelpersText(p),
-      p.kendaraan || '',
-      p.tarif_snapshot || 0,
-      p.status,
-      p.waktu_ambil || '',
-      p.waktu_selesai || ''
-    ]);
-  }
-  downloadCsv('rekap-plotingan-kalender.csv', rows);
-}
-
-function exportItemsCsv() {
-  const rows = [['Plotingan', 'Jenis', 'Nama Tujuan', 'Area', 'No WA', 'Jumlah', 'Status', 'Dari Sisa', 'Catatan', 'Oleh', 'Kendaraan', 'Waktu Update']];
-  for (const i of state.items) {
-    const pName = state.plottings.find(p => p.id === i.plotting_id)?.nama_rute || '';
-    rows.push([
-      pName,
-      i.jenis || '',
-      i.nama || '',
-      i.area || '',
-      i.no_wa || '',
-      i.jumlah || 1,
-      i.status || '',
-      Number(i.dari_sisa) === 1 ? 'Ya' : 'Tidak',
-      i.catatan || '',
-      i.petugas_nama || '',
-      i.kendaraan_nama || '',
-      i.waktu_update || ''
-    ]);
-  }
-  downloadCsv('rincian-tujuan-kalender.csv', rows);
-}
-
-// ===== EVENT LISTENERS =====
-$('btnViewDash').onclick = () => {
-  saveSession({ mode: 'viewer', actors: [], kendaraan: '' });
-  window.location.href = '/app.html?tab=dashboard';
-};
-
-$('btnToggleKoor').onclick = () => showKoorView($('secKoor').classList.contains('hidden'));
-$('btnBackMasuk').onclick = () => showKoorView(false);
-$('btnRefreshMasuk').onclick = loadState;
-$('btnKoorRefresh').onclick = loadState;
-
-['selP1', 'selP2', 'selP3'].forEach(id => {
-  $(id).onchange = () => loadState();
-});
-
-$('btnPinOk').onclick = async () => {
-  const pin = $('inpPin').value.trim();
-  if (!pin) return toast('Masukkan PIN.', 'err');
-  adminPin = pin;
-  try {
-    await api('/api/admin/verify', 'POST', {}, true);
-    sessionStorage.setItem('kalender_admin_pin', pin);
-    $('koorLogin').classList.add('hidden');
-    $('koorPanel').classList.remove('hidden');
-    await loadState();
-  } catch (e) {
-    adminPin = '';
-    toast(e.message, 'err');
-  }
-};
-
-$('btnKoorLogout').onclick = () => {
-  adminPin = '';
-  sessionStorage.removeItem('kalender_admin_pin');
-  $('koorPanel').classList.add('hidden');
-  $('koorLogin').classList.remove('hidden');
-  $('inpPin').value = '';
-  showKoorView(false);
-};
-
-document.querySelectorAll('[data-ktab]').forEach(btn => {
-  btn.onclick = () => {
-    activeKTab = btn.dataset.ktab;
-    document.querySelectorAll('[data-ktab]').forEach(b => b.classList.toggle('active', b === btn));
-    ['req', 'items', 'plots', 'couriers', 'csv', 'tarif'].forEach(k => {
-      $('ktab-' + k).classList.toggle('hidden', k !== activeKTab);
-    });
-  };
-});
-
-$('kAddNama').oninput = updateDupWarn;
-$('kAddPlot').onchange = updateDupWarn;
-$('kAddJml').oninput = updateAddSisaUI;
-$('kSearchItem').oninput = renderKoor;
-$('kFilterPlot').onchange = renderKoor;
-
-$('btnKAddItem').onclick = async () => {
-  try {
-    const res = await api('/api/admin/add-item', 'POST', {
-      plotting_id: Number($('kAddPlot').value),
-      jenis: $('kAddJenis').value,
-      nama: $('kAddNama').value,
-      area: $('kAddArea').value,
-      no_wa: $('kAddWa').value,
-      jumlah: Number($('kAddJml').value || 1),
-      catatan: $('kAddCatatan').value,
-      potong_sisa: $('kAddPotongSisa').checked
-    }, true);
-    $('kAddNama').value = ''; $('kAddArea').value = ''; $('kAddWa').value = ''; $('kAddCatatan').value = ''; $('kAddJml').value = '1';
-    $('kDupWarn').classList.add('hidden');
-    if (res.deducted) {
-      toast(`Tujuan ditambahkan • Sisa ${res.pool_name}: ${res.sisa_before} → ${res.sisa_after} kalender.`);
-    } else {
-      toast('Tujuan berhasil ditambahkan.');
-    }
-    await loadState();
-  } catch (e) { toast(e.message, 'err'); }
-};
-
-$('btnKCreatePlot').onclick = async () => {
-  try {
-    await api('/api/admin/create-plotting', 'POST', {
-      nama_rute: $('kNewPlotName').value,
-      area: $('kNewPlotArea').value,
-      pj_rekomendasi: $('kNewPlotPj').value
-    }, true);
-    $('kNewPlotName').value = ''; $('kNewPlotArea').value = ''; $('kNewPlotPj').value = '';
-    toast('Plotingan baru dibuat.');
-    await loadState();
-  } catch (e) { toast(e.message, 'err'); }
-};
-
-$('btnEpCancel').onclick = () => $('editPlotModal').classList.add('hidden');
-$('btnEpSave').onclick = async () => {
-  try {
-    await api('/api/admin/edit-plotting', 'POST', {
-      id: Number($('epId').value),
-      nama_rute: $('epNama').value,
-      area: $('epArea').value,
-      pj_rekomendasi: $('epPj').value
-    }, true);
-    $('editPlotModal').classList.add('hidden');
-    toast('Plotingan diperbarui.');
-    await loadState();
-  } catch (e) { toast(e.message, 'err'); }
-};
-
-$('btnKImportCouriers').onclick = async () => {
-  try {
-    const r = await api('/api/admin/import-couriers', 'POST', { text: $('kCourierText').value }, true);
-    $('kCourierText').value = '';
-    toast(`${r.added} nama pengantar baru ditambahkan.`);
-    await loadState();
-  } catch (e) { toast(e.message, 'err'); }
-};
-
-$('kCsvFile').onchange = async e => {
-  const file = e.target.files?.[0];
-  if (!file) return;
-  $('kCsvText').value = await file.text();
-};
-
-$('btnKImportCsv').onclick = async () => {
-  try {
-    const r = await api('/api/admin/import-csv', 'POST', { text: $('kCsvText').value }, true);
-    $('kCsvText').value = ''; $('kCsvFile').value = '';
-    toast(`Berhasil import ${r.imported} tujuan (${r.createdPlots} plotingan baru).`);
-    await loadState();
-  } catch (e) { toast(e.message, 'err'); }
-};
-
-$('btnKResetData').onclick = async () => {
-  if (!confirm('Hapus SEMUA plotingan, daftar tujuan, dan antrean pengajuan? (Nama pengantar & tarif tetap aman.)')) return;
-  const typed = prompt('Ketik kata RESET (huruf besar) untuk mengonfirmasi:');
-  if (typed !== 'RESET') {
-    toast('Reset dibatalkan.', 'err');
-    return;
-  }
-  try {
-    await api('/api/admin/reset-data', 'POST', { confirm: 'RESET' }, true);
-    toast('Semua data plotingan & tujuan berhasil dibersihkan. Silakan impor CSV baru.');
-    await loadState();
-  } catch (e) { toast(e.message, 'err'); }
-};
-
-$('btnSaveTarif').onclick = async () => {
-  try {
-    await api('/api/admin/settings', 'POST', {
-      tarif_motor: Number($('tMotor').value || 0),
-      tarif_mobil: Number($('tMobil').value || 0),
-      tarif_ikut: Number($('tIkut').value || 0)
-    }, true);
-    toast('Tarif transport disimpan.');
-    await loadState();
-  } catch (e) { toast(e.message, 'err'); }
-};
-
-$('btnExportCsv').onclick = exportRecapCsv;
-$('btnExportItemsCsv').onclick = exportItemsCsv;
-
-$('btnEdCancel').onclick = () => $('editModal').classList.add('hidden');
-$('btnEdSave').onclick = async () => {
-  try {
-    const res = await api('/api/admin/edit-item', 'POST', {
-      id: Number($('edId').value),
-      jenis: $('edJenis').value,
-      nama: $('edNama').value,
-      area: $('edArea').value,
-      no_wa: $('edWa').value,
-      jumlah: Number($('edJml').value || 1),
-      catatan: $('edCatatan').value
-    }, true);
-    $('editModal').classList.add('hidden');
-    toast(res.sisa_diff_note ? `Tujuan diperbarui. ${res.sisa_diff_note}` : 'Tujuan diperbarui.');
-    await loadState();
-  } catch (e) { toast(e.message, 'err'); }
-};
-
-$('btnPkCancel').onclick = () => $('pickedModal').classList.add('hidden');
-$('btnPkSave').onclick = async () => {
-  try {
-    const res = await api('/api/admin/mark-picked-up', 'POST', {
-      id: Number($('pkId').value),
-      qty: Number($('pkQty').value),
-      catatan: $('pkNote').value.trim() || 'Diambil sendiri'
-    }, true);
-    $('pickedModal').classList.add('hidden');
-    if (res.split) {
-      toast(`Berhasil diambil ${res.taken} pcs (Terkirim). Sisa baris asli: ${res.remaining} pcs.`);
-    } else if (res.auto_finished) {
-      toast('Ditandai Diambil Sendiri & plotingan otomatis Selesai!');
-    } else {
-      toast('Ditandai Diambil Sendiri dan sudah sinkron ke rute.');
-    }
-    await loadState();
-  } catch (e) { toast(e.message, 'err'); }
-};
-
-loadState().catch(e => toast(e.message, 'err'));
-</script>
-</body>
-</html>
