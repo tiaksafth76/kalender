@@ -55,6 +55,7 @@
       border-radius: var(--radius); padding: 15px; margin-bottom: 12px;
       box-shadow: 0 1px 2px rgba(0,0,0,0.03);
     }
+    .join-card { background: #fffbeb; border-color: #fde68a; }
     h2 { margin: 0 0 8px; font-size: 16px; }
     label { display: block; font-size: 12px; font-weight: 600; color: var(--muted); margin: 8px 0 4px; }
     input, select, textarea {
@@ -113,6 +114,8 @@
     .b-dalam { background: var(--info-soft); color: var(--info); }
     .b-tersedia { background: var(--brand-soft); color: var(--brand-dark); }
     .b-pending { background: #f3e8ff; color: #6b21a8; }
+    .b-rek { background: var(--brand); color: #fff; }
+    .b-lintas { background: #e0f2fe; color: #0369a1; }
     .actions { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 10px; }
     .alert { padding: 10px 12px; border-radius: 10px; font-size: 13px; margin-bottom: 10px; }
     .alert-err { background: var(--bad-soft); color: var(--bad); }
@@ -128,7 +131,19 @@
       position: fixed; inset: 0; background: rgba(0,0,0,0.45);
       display: flex; align-items: center; justify-content: center; padding: 16px; z-index: 99;
     }
-    .sync-dot { font-size: 11px; color: var(--muted); }
+    .sync-dot { font-size: 11px; color: var(--muted); white-space: nowrap; }
+    .transfer-list { max-height: 220px; overflow-y: auto; border: 1px solid var(--line); border-radius: 10px; margin-top: 6px; }
+    .transfer-row {
+      display: flex; justify-content: space-between; align-items: center; gap: 8px;
+      padding: 9px 10px; border-bottom: 1px solid var(--line); font-size: 12.5px;
+    }
+    .transfer-row:last-child { border-bottom: none; }
+    .mode-tabs { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; margin: 8px 0 10px; }
+    .mode-tabs button {
+      padding: 8px; border-radius: 10px; border: 1px solid var(--line); background: #fff;
+      font-size: 12.5px; font-weight: 700; cursor: pointer;
+    }
+    .mode-tabs button.active { background: var(--brand); color: #fff; border-color: var(--brand); }
   </style>
 </head>
 <body>
@@ -138,7 +153,7 @@
         <div class="brand-title">Checklist Antar Kalender</div>
         <div class="brand-sub" id="sessionLabel">Mode Pantau</div>
       </div>
-      <a class="btn-link" href="/index.html?ganti=1">Keluar / Ganti Tim</a>
+      <a class="btn-link" id="btnHeaderBack" href="/index.html?ganti=1">Kembali / Masuk</a>
     </header>
 
     <div class="nav">
@@ -153,11 +168,14 @@
       <div class="card">
         <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; margin-bottom:8px;">
           <h2 style="margin:0;">Pilih Plotingan Aktif</h2>
-          <span class="sync-dot" id="syncStatus">Auto-sinkron 30 dtk</span>
+          <span class="sync-dot" id="syncStatus">Sync: memuat...</span>
         </div>
         <div id="plotChips" class="chips"></div>
         <div id="ruteSummary"></div>
       </div>
+
+      <!-- KARTU PERMINTAAN GABUNG (KHUSUS PEMEGANG RUTE AWAL) -->
+      <div id="joinReqBanner" class="card join-card hidden"></div>
 
       <div id="pendingReqBanner" class="card hidden"></div>
 
@@ -177,13 +195,16 @@
     <!-- TAB DASHBOARD -->
     <section id="secDash" class="hidden">
       <div class="card">
+        <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:8px;">
+          <div class="meta" id="kpiPctText">Progres keseluruhan: 0%</div>
+          <span class="sync-dot" id="dashSyncStatus">Sync: memuat...</span>
+        </div>
         <div class="kpi-grid">
           <div class="kpi"><div class="kpi-num" id="kpiTotal">0</div><div class="kpi-lbl">Total</div></div>
           <div class="kpi"><div class="kpi-num" style="color:var(--ok);" id="kpiDone">0</div><div class="kpi-lbl">Terkirim</div></div>
           <div class="kpi"><div class="kpi-num" style="color:var(--warn);" id="kpiTunda">0</div><div class="kpi-lbl">Tunda</div></div>
           <div class="kpi"><div class="kpi-num" style="color:var(--muted);" id="kpiBelum">0</div><div class="kpi-lbl">Belum</div></div>
         </div>
-        <div class="meta" id="kpiPctText">Progres keseluruhan: 0%</div>
         <div class="progress"><div id="kpiBar" style="width:0%;"></div></div>
       </div>
 
@@ -232,27 +253,44 @@
     </div>
   </div>
 
-  <!-- MODAL AJUKAN TUJUAN -->
+  <!-- MODAL AJUKAN TUJUAN (2 MODE: PINDAH DARI PLOTINGAN LAIN vs ALAMAT BARU) -->
   <div id="reqModal" class="modal-bg hidden">
-    <div class="card" style="width:100%;max-width:440px;margin:0;">
-      <h2>Ajukan Tujuan Tambahan</h2>
-      <div class="meta" style="margin-bottom:8px;">Pengajuan akan masuk ke antrean <b>ACC Koordinator</b>.</div>
-      <label>Jenis</label>
-      <select id="rqJenis"><option value="rumah">Rumah</option><option value="lembaga">Lembaga</option></select>
-      <label>Nama Tujuan</label>
-      <input id="rqNama" placeholder="Contoh: Ibu Siti / TPQ Al-Huda" />
-      <div id="rqDupWarn" class="dup-warn hidden"></div>
-      <label>Area / Patokan</label>
-      <input id="rqArea" placeholder="Contoh: RT 03 RW 02" />
-      <div class="grid2">
-        <div><label>No. WA (Opsional)</label><input id="rqWa" placeholder="0812..." /></div>
-        <div><label>Jumlah Kalender</label><input id="rqJml" type="number" min="1" value="1" /></div>
+    <div class="card" style="width:100%;max-width:460px;margin:0;">
+      <h2>Ajukan Tujuan ke Rute Ini</h2>
+      <div class="meta">Masuk ke antrean <b>ACC Koordinator</b> (mencegah data dobel & menjaga total 1.500).</div>
+      <div class="mode-tabs">
+        <button id="tabReqTransfer" class="active" type="button">Dari Plotingan Lain</button>
+        <button id="tabReqNew" type="button">Alamat Baru</button>
       </div>
-      <label>Catatan (Opsional)</label>
-      <input id="rqCatatan" placeholder="Catatan untuk Koordinator" />
-      <div class="actions">
-        <button id="btnRqSend" class="btn btn-primary btn-sm" type="button">Kirim ke Koordinator</button>
-        <button id="btnRqCancel" class="btn btn-ghost btn-sm" type="button">Batal</button>
+
+      <!-- MODE 1: PINDAH DARI PLOTINGAN LAIN -->
+      <div id="boxReqTransfer">
+        <input id="rqTransferSearch" placeholder="Cari nama tujuan / area dari plotingan lain..." />
+        <div id="rqTransferList" class="transfer-list"></div>
+      </div>
+
+      <!-- MODE 2: ALAMAT BARU -->
+      <div id="boxReqNew" class="hidden">
+        <label>Jenis</label>
+        <select id="rqJenis"><option value="rumah">Rumah</option><option value="lembaga">Lembaga</option></select>
+        <label>Nama Tujuan</label>
+        <input id="rqNama" placeholder="Contoh: Ibu Siti / TPQ Al-Huda" />
+        <div id="rqDupWarn" class="dup-warn hidden"></div>
+        <label>Area / Patokan</label>
+        <input id="rqArea" placeholder="Contoh: RT 03 RW 02" />
+        <div class="grid2">
+          <div><label>No. WA (Opsional)</label><input id="rqWa" placeholder="0812..." /></div>
+          <div><label>Jumlah Kalender</label><input id="rqJml" type="number" min="1" value="1" /></div>
+        </div>
+        <label>Catatan (Opsional)</label>
+        <input id="rqCatatan" placeholder="Catatan untuk Koordinator" />
+        <div class="actions">
+          <button id="btnRqSend" class="btn btn-primary btn-sm" type="button">Kirim Alamat Baru</button>
+        </div>
+      </div>
+
+      <div class="actions" style="justify-content:flex-end;">
+        <button id="btnRqCancel" class="btn btn-ghost btn-sm" type="button">Tutup</button>
       </div>
     </div>
   </div>
@@ -275,6 +313,32 @@ const $ = id => document.getElementById(id);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, m => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[m]));
 const norm = s => String(s || '').trim().toLowerCase();
 
+function parseWIBToMs(str) {
+  const m = String(str || '').match(/(\d{4})-(\d{2})-(\d{2})\s+(\d{2}):(\d{2}):(\d{2})/);
+  if (!m) return 0;
+  return Date.parse(`${m[1]}-${m[2]}-${m[3]}T${m[4]}:${m[5]}:${m[6]}+07:00`) || 0;
+}
+
+function formatShortTime(wibStr) {
+  const m = String(wibStr || '').match(/(\d{2}:\d{2})/);
+  return m ? `${m[1]} WIB` : '';
+}
+
+function extractPjNames(plot) {
+  if (plot && String(plot.pj_rekomendasi || '').trim()) {
+    return String(plot.pj_rekomendasi).split(/[,;&/]+|\bdan\b/i).map(norm).filter(Boolean);
+  }
+  const m = String(plot?.nama_rute || '').match(/\(([^)]+)\)/);
+  if (!m) return [];
+  return m[1].split(/[,;&/]+|\bdan\b/i).map(norm).filter(Boolean);
+}
+
+function isRecommendedNames(plot, namesStr) {
+  const pjs = extractPjNames(plot);
+  if (!pjs.length) return false;
+  return String(namesStr || '').split(/[,;&/]+/).map(norm).filter(Boolean).some(n => pjs.includes(n));
+}
+
 function getDeviceToken() {
   let t = localStorage.getItem('kalender_device_token');
   if (!t) {
@@ -295,7 +359,7 @@ let activeTab = params.get('tab') || (session.mode === 'courier' ? 'rute' : 'das
 let activePlotId = Number(params.get('plot') || session.activePlotId || 0);
 let ruteFilter = 'all';
 let dashFilter = 'all';
-let state = { plottings: [], items: [], item_requests: [] };
+let state = { plottings: [], items: [], item_requests: [], join_requests: [], server_time_wib: '' };
 let pollTimer = null;
 let lastWaSummary = '';
 
@@ -305,7 +369,7 @@ function toast(msg, type = 'ok') {
   el.className = 'alert ' + (type === 'err' ? 'alert-err' : (type === 'warn' ? 'alert-warn' : 'alert-ok'));
   el.classList.remove('hidden');
   clearTimeout(window.__tt);
-  window.__tt = setTimeout(() => el.classList.add('hidden'), 5000);
+  window.__tt = setTimeout(() => el.classList.add('hidden'), 5500);
 }
 
 async function api(url, method = 'GET', body = null) {
@@ -317,6 +381,12 @@ async function api(url, method = 'GET', body = null) {
   const data = await res.json().catch(() => ({ ok: false, error: 'Respon server tidak valid.' }));
   if (!res.ok || data.ok === false) throw new Error(data.error || 'Terjadi kesalahan.');
   return data;
+}
+
+function formatHelpersText(plot) {
+  const hs = plot.helpers || [];
+  if (!hs.length) return '';
+  return hs.map(h => `${h.actor_names} [${h.kendaraan}]`).join('; ');
 }
 
 function buildWaSummary(plot) {
@@ -347,10 +417,17 @@ function switchTab(tab) {
 }
 
 function renderSessionHeader() {
-  if (session.mode === 'courier' && session.actors?.length) {
+  const mine = state.plottings.find(p => p.is_mine);
+  if (mine && session.actors?.length) {
+    const roleTag = mine.is_helper ? ' (Gabung)' : '';
+    $('sessionLabel').textContent = `Tim: ${session.actors.join(', ')} • ${session.kendaraan || '-'}${roleTag}`;
+    $('btnHeaderBack').textContent = 'Info Perangkat';
+  } else if (session.mode === 'courier' && session.actors?.length) {
     $('sessionLabel').textContent = `Tim: ${session.actors.join(', ')} • ${session.kendaraan || '-'}`;
+    $('btnHeaderBack').textContent = 'Keluar / Ganti Tim';
   } else {
     $('sessionLabel').textContent = 'Mode Pantau (Baca Saja)';
+    $('btnHeaderBack').textContent = 'Halaman Masuk';
   }
 }
 
@@ -360,14 +437,18 @@ async function loadState(silent = false) {
     const actors = (session.actors || []).join(',');
     state = await api(`/api/state?device_token=${encodeURIComponent(token)}&actors=${encodeURIComponent(actors)}`);
 
+    const mine = state.plottings.find(p => p.is_mine);
     if (!activePlotId || !state.plottings.some(p => p.id === activePlotId)) {
-      const mine = state.plottings.find(p => p.is_mine);
       activePlotId = mine ? mine.id : (state.plottings[0]?.id || 0);
     }
 
+    const syncTxt = `Sync: ${formatShortTime(state.server_time_wib) || 'baru saja'}`;
+    $('syncStatus').textContent = syncTxt;
+    $('dashSyncStatus').textContent = syncTxt;
+
+    renderSessionHeader();
     renderRute();
     renderDashboard();
-    if (silent) $('syncStatus').textContent = 'Tersinkron baru saja';
   } catch (e) {
     if (!silent) toast(e.message, 'err');
   }
@@ -387,6 +468,7 @@ function renderRute() {
     $('ruteSummary').innerHTML = '';
     $('stopsWrap').innerHTML = '';
     $('pendingReqBanner').classList.add('hidden');
+    $('joinReqBanner').classList.add('hidden');
     return;
   }
 
@@ -417,23 +499,25 @@ function renderRute() {
   const pcsTotal = itsAll.reduce((s, i) => s + Number(i.jumlah || 1), 0);
   const pcsDone = itsAll.filter(i => i.status === 'terkirim').reduce((s, i) => s + Number(i.jumlah || 1), 0);
   const pcsSisa = Math.max(0, pcsTotal - pcsDone);
-  const canEdit = plot.is_mine && session.mode === 'courier';
-
+  const canEdit = plot.is_mine && (plot.is_lead || plot.is_helper);
+  const helpersTxt = formatHelpersText(plot);
   const team = [plot.petugas, plot.petugas_2, plot.petugas_3].filter(Boolean).join(', ');
+
   $('ruteSummary').innerHTML = `
     <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:8px;flex-wrap:wrap;">
       <div>
         <div style="font-weight:800;">${esc(plot.nama_rute)} ${plotBadge(plot.status)}</div>
         <div class="meta">${esc(plot.area || '-')} • ${cTerkirim} Terkirim, ${cTunda} Tunda, ${cBelum} Belum</div>
         ${pcsSisa > 0 ? `<div class="sisa-pill">Sisa bawa: ${pcsSisa} kalender</div>` : (pcsTotal > 0 ? `<div class="badge b-ok" style="margin-top:4px;">Semua ${pcsTotal} kalender terkirim</div>` : '')}
-        ${team ? `<div class="meta" style="margin-top:4px;">Tim aktif: <b>${esc(team)}</b> (${esc(plot.kendaraan || '-')})</div>` : ''}
+        ${team ? `<div class="meta" style="margin-top:4px;">Tim utama: <b>${esc(team)}</b> (${esc(plot.kendaraan || '-')})</div>` : ''}
+        ${helpersTxt ? `<div class="meta">Bantuan: <b>${esc(helpersTxt)}</b></div>` : ''}
       </div>
       <div style="display:flex;gap:6px;flex-wrap:wrap;">
         ${pcsSisa > 0 ? `<button class="btn btn-ghost btn-sm" id="btnCopySisa" type="button">Salin Sisa WA</button>` : ''}
-        ${canEdit ? `
-          <button class="btn btn-primary btn-sm" id="btnOpenReq" type="button">+ Ajukan Tujuan</button>
-          <button class="btn btn-warn btn-sm" id="btnFinishManual" type="button">Akhiri Sementara</button>
-        ` : `<div class="meta" style="align-self:center;">${plot.status === 'dalam_pengiriman' ? '🔒 Terkunci milik tim lain.' : 'Mode baca saja.'}</div>`}
+        ${canEdit ? `<button class="btn btn-primary btn-sm" id="btnOpenReq" type="button">+ Ajukan Tujuan</button>` : ''}
+        ${plot.is_lead ? `<button class="btn btn-warn btn-sm" id="btnFinishManual" type="button">Akhiri Sementara</button>` : ''}
+        ${plot.is_helper ? `<button class="btn btn-danger btn-sm" id="btnLeaveJoin" type="button">Keluar dari Rute</button>` : ''}
+        ${!canEdit ? `<div class="meta" style="align-self:center;">${plot.status === 'dalam_pengiriman' ? '🔒 Terkunci milik tim lain.' : 'Mode baca saja.'}</div>` : ''}
       </div>
     </div>
   `;
@@ -441,13 +525,46 @@ function renderRute() {
   if ($('btnCopySisa')) {
     $('btnCopySisa').onclick = () => copyWaText(buildWaSummary(plot));
   }
-  if (canEdit) {
-    $('btnOpenReq').onclick = () => {
-      $('rqNama').value = ''; $('rqArea').value = ''; $('rqWa').value = ''; $('rqCatatan').value = ''; $('rqJml').value = '1';
-      $('rqDupWarn').classList.add('hidden');
-      $('reqModal').classList.remove('hidden');
-    };
+  if ($('btnOpenReq')) {
+    $('btnOpenReq').onclick = openReqModal;
+  }
+  if ($('btnFinishManual')) {
     $('btnFinishManual').onclick = () => handleFinishManual(plot, cTerkirim, cTunda, cBelum);
+  }
+  if ($('btnLeaveJoin')) {
+    $('btnLeaveJoin').onclick = () => handleLeaveJoin(plot);
+  }
+
+  // KARTU PERMINTAAN GABUNG (KHUSUS PEMEGANG RUTE AWAL)
+  const joinBox = $('joinReqBanner');
+  const pendingJoins = plot.is_lead
+    ? (state.join_requests || []).filter(j => j.plotting_id === plot.id && j.status === 'pending')
+    : [];
+  if (pendingJoins.length) {
+    joinBox.classList.remove('hidden');
+    joinBox.innerHTML = `
+      <div style="font-weight:800;font-size:13.5px;margin-bottom:8px;color:#92400e;">Permintaan Gabung Rute (${pendingJoins.length})</div>
+      ${pendingJoins.map(j => {
+        const isRec = isRecommendedNames(plot, j.actor_names);
+        return `
+          <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;padding:8px 0;border-top:1px solid #fde68a;">
+            <div>
+              <b>${esc(j.actor_names)}</b>
+              <span class="badge ${isRec ? 'b-rek' : 'b-lintas'}">${isRec ? 'Rekomendasi' : 'Lintas Tim'}</span>
+              <div class="meta">Kendaraan: <b>${esc(j.kendaraan || 'Ikut / Bonceng')}</b></div>
+            </div>
+            <div style="display:flex;gap:6px;">
+              <button class="btn btn-ok btn-sm" type="button" data-jacc="${j.id}">ACC Gabung</button>
+              <button class="btn btn-danger btn-sm" type="button" data-jrej="${j.id}">Tolak</button>
+            </div>
+          </div>
+        `;
+      }).join('')}
+    `;
+    joinBox.querySelectorAll('[data-jacc]').forEach(b => b.onclick = () => decideJoin(Number(b.dataset.jacc), 'approve'));
+    joinBox.querySelectorAll('[data-jrej]').forEach(b => b.onclick = () => decideJoin(Number(b.dataset.jrej), 'reject'));
+  } else {
+    joinBox.classList.add('hidden');
   }
 
   const pReqs = state.item_requests.filter(r => r.plotting_id === plot.id);
@@ -455,11 +572,11 @@ function renderRute() {
   if (pReqs.length) {
     banner.classList.remove('hidden');
     banner.innerHTML = `
-      <div style="font-weight:800;font-size:13px;margin-bottom:6px;">Status Pengajuan Tujuan Tambahan</div>
+      <div style="font-weight:800;font-size:13px;margin-bottom:6px;">Status Pengajuan Tujuan</div>
       ${pReqs.map(r => `
         <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;padding:6px 0;border-bottom:1px solid var(--line);font-size:12.5px;">
           <div>
-            <b>${esc(r.nama)}</b> (${r.jumlah} pcs) •
+            <b>${esc(r.nama)}</b> (${r.jumlah} pcs)${Number(r.source_item_id || 0) > 0 ? ' • <span class="badge b-lintas">Pindah Rute</span>' : ''} •
             ${r.status === 'pending' ? `<span class="badge b-pending">Menunggu ACC Koor</span>` : `<span class="badge b-warn">Ditolak: ${esc(r.admin_note || '-')}</span>`}
           </div>
           ${(r.status === 'pending' && canEdit) ? `<button class="btn btn-ghost btn-sm" data-cancelreq="${r.id}" type="button">Batalkan</button>` : ''}
@@ -486,13 +603,20 @@ function renderRute() {
     return;
   }
 
+  const serverMs = parseWIBToMs(state.server_time_wib) || Date.now();
+
   wrap.innerHTML = its.map(i => {
     const isLembaga = i.jenis === 'lembaga';
     const isDone = i.status === 'terkirim';
+    const isTunda = i.status === 'tunda';
     const isPicked = String(i.petugas_nama || '').includes('Diambil Sendiri');
     const waDigits = String(i.no_wa || '').replace(/[^0-9]/g, '');
     const waUrl = waDigits ? `https://wa.me/${waDigits.startsWith('0') ? '62' + waDigits.slice(1) : waDigits}` : '';
     const mapsUrl = isLembaga ? `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(i.nama + ' ' + (i.area || '') + ' ' + (plot.area || ''))}` : '';
+
+    const updMs = parseWIBToMs(i.waktu_update);
+    const canCancelDone = canEdit && isDone && !isPicked && updMs > 0 && (serverMs - updMs) <= 5 * 60 * 1000;
+    const canCancelTunda = canEdit && isTunda;
 
     return `
       <div class="stop ${isDone ? 'done' : ''}">
@@ -505,7 +629,7 @@ function renderRute() {
           </div>
           <div style="display:flex;flex-direction:column;align-items:flex-end;gap:4px;">
             <span class="badge ${isLembaga ? 'b-lembaga' : 'b-rumah'}">${isLembaga ? 'Lembaga' : 'Rumah'}</span>
-            ${isPicked ? `<span class="badge b-ok">Diambil Sendiri</span>` : (isDone ? `<span class="badge b-ok">Terkirim</span>` : (i.status === 'tunda' ? `<span class="badge b-warn">Tunda</span>` : ''))}
+            ${isPicked ? `<span class="badge b-ok">Diambil Sendiri</span>` : (isDone ? `<span class="badge b-ok">Terkirim</span>` : (isTunda ? `<span class="badge b-warn">Tunda</span>` : ''))}
           </div>
         </div>
         <div class="actions">
@@ -515,6 +639,8 @@ function renderRute() {
             <button class="btn btn-ok btn-sm" type="button" data-upd="${i.id}" data-st="terkirim">Terkirim</button>
             <button class="btn btn-warn btn-sm" type="button" data-upd="${i.id}" data-st="tunda">Tunda</button>
           ` : ''}
+          ${canCancelTunda ? `<button class="btn btn-ghost btn-sm" type="button" data-undost="${i.id}">Batal Tunda</button>` : ''}
+          ${canCancelDone ? `<button class="btn btn-danger btn-sm" type="button" data-undost="${i.id}">Batal (< 5 mnt)</button>` : ''}
         </div>
       </div>
     `;
@@ -523,6 +649,126 @@ function renderRute() {
   wrap.querySelectorAll('[data-upd]').forEach(b => {
     b.onclick = () => onClickUpdateItem(Number(b.dataset.upd), b.dataset.st, cTunda + cBelum);
   });
+  wrap.querySelectorAll('[data-undost]').forEach(b => {
+    b.onclick = () => cancelDelivery(Number(b.dataset.undost));
+  });
+}
+
+async function decideJoin(id, action) {
+  try {
+    const res = await api('/api/decide-join', 'POST', {
+      id,
+      action,
+      device_token: getDeviceToken(),
+      actor_names: session.actors || []
+    });
+    toast(action === 'approve'
+      ? `${res.actor_names} di-ACC bergabung ke rute ini!`
+      : `Permintaan gabung ${res.actor_names} ditolak.`);
+    await loadState();
+  } catch (e) { toast(e.message, 'err'); }
+}
+
+async function handleLeaveJoin(plot) {
+  if (!confirm(`Keluar dari rute "${plot.nama_rute}"? Rute utama tetap berjalan untuk pemegang awal.`)) return;
+  try {
+    await api('/api/leave-join', 'POST', {
+      plotting_id: plot.id,
+      device_token: getDeviceToken()
+    });
+    toast('Kamu sudah keluar dari rute ini. Perangkat kini bebas.');
+    await loadState();
+    window.location.href = '/index.html?ganti=1';
+  } catch (e) { toast(e.message, 'err'); }
+}
+
+async function cancelDelivery(itemId) {
+  const item = state.items.find(x => x.id === itemId);
+  if (!item) return;
+  const label = item.status === 'terkirim'
+    ? `Batalkan status Terkirim untuk "${item.nama}" (${item.jumlah} pcs)?`
+    : `Kembalikan "${item.nama}" dari Tunda menjadi Belum?`;
+  if (!confirm(label)) return;
+  try {
+    const res = await api('/api/cancel-delivery', 'POST', {
+      id: itemId,
+      device_token: getDeviceToken(),
+      actor_names: session.actors || []
+    });
+    toast(res.merged ? `Dibatalkan! ${res.restored_qty} pcs digabungkan kembali ke baris induk Belum.` : 'Status tujuan berhasil dibatalkan.');
+    await loadState();
+  } catch (e) { toast(e.message, 'err'); }
+}
+
+function openReqModal() {
+  $('rqNama').value = ''; $('rqArea').value = ''; $('rqWa').value = ''; $('rqCatatan').value = ''; $('rqJml').value = '1';
+  $('rqTransferSearch').value = '';
+  $('rqDupWarn').classList.add('hidden');
+  setReqMode('transfer');
+  renderTransferCandidates();
+  $('reqModal').classList.remove('hidden');
+}
+
+function setReqMode(mode) {
+  const isTransfer = mode === 'transfer';
+  $('tabReqTransfer').classList.toggle('active', isTransfer);
+  $('tabReqNew').classList.toggle('active', !isTransfer);
+  $('boxReqTransfer').classList.toggle('hidden', !isTransfer);
+  $('boxReqNew').classList.toggle('hidden', isTransfer);
+}
+
+function renderTransferCandidates() {
+  const q = norm($('rqTransferSearch').value);
+  const candidates = state.items.filter(i => {
+    if (i.plotting_id === activePlotId) return false;
+    if (i.status === 'terkirim') return false;
+    if (q) {
+      const pName = state.plottings.find(p => p.id === i.plotting_id)?.nama_rute || '';
+      if (!norm(i.nama + ' ' + i.area + ' ' + pName).includes(q)) return false;
+    }
+    return true;
+  }).slice(0, 40);
+
+  const box = $('rqTransferList');
+  if (!candidates.length) {
+    box.innerHTML = `<div class="meta" style="padding:12px;">Tidak ada tujuan dari plotingan lain yang cocok.</div>`;
+    return;
+  }
+
+  box.innerHTML = candidates.map(i => {
+    const pName = state.plottings.find(p => p.id === i.plotting_id)?.nama_rute || '-';
+    return `
+      <div class="transfer-row">
+        <div>
+          <b>${esc(i.nama)}</b> (${i.jumlah} pcs)
+          <div class="meta">Asal: <b>${esc(pName)}</b> • ${esc(i.area || '-')}</div>
+        </div>
+        <button class="btn btn-primary btn-sm" type="button" data-trf="${i.id}">Ajukan Pindah</button>
+      </div>
+    `;
+  }).join('');
+  box.querySelectorAll('[data-trf]').forEach(b => {
+    b.onclick = () => sendTransferReq(Number(b.dataset.trf));
+  });
+}
+
+async function sendTransferReq(sourceItemId) {
+  const item = state.items.find(x => x.id === sourceItemId);
+  if (!item) return;
+  const note = prompt(`Catatan pindah "${item.nama}" (opsional):`, 'Sekalian satu jalur');
+  if (note === null) return;
+  try {
+    await api('/api/request-item', 'POST', {
+      plotting_id: activePlotId,
+      device_token: getDeviceToken(),
+      actor_names: session.actors || [],
+      source_item_id: sourceItemId,
+      catatan: note
+    });
+    $('reqModal').classList.add('hidden');
+    toast('Pengajuan pindah rute dikirim! Menunggu ACC Koordinator.');
+    await loadState();
+  } catch (e) { toast(e.message, 'err'); }
 }
 
 function onClickUpdateItem(itemId, status, remainingCount) {
@@ -587,7 +833,7 @@ async function updateItem(itemId, status, catatanInput, qty, remainingCount) {
     } else if (res.waiting_acc_count > 0) {
       toast(`Semua tujuan lama Terkirim! Auto-akhiri ditahan sementara menunggu ACC Koordinator (${res.waiting_acc_count} tujuan tambahan).`, 'warn');
     } else {
-      toast(status === 'terkirim' ? 'Ditandai Terkirim.' : 'Ditandai Tunda.');
+      toast(status === 'terkirim' ? 'Ditandai Terkirim (bisa dibatalkan dalam 5 menit).' : 'Ditandai Tunda.');
     }
     await loadState();
   } catch (e) {
@@ -612,7 +858,7 @@ async function handleFinishManual(plot, cDone, cTunda, cBelum) {
 }
 
 async function cancelReq(id) {
-  if (!confirm('Batalkan pengajuan tujuan tambahan ini?')) return;
+  if (!confirm('Batalkan pengajuan tujuan ini?')) return;
   try {
     const res = await api('/api/cancel-request', 'POST', {
       id,
@@ -660,6 +906,7 @@ function renderDashboard() {
     const pt = its.reduce((s, i) => s + Number(i.jumlah || 1), 0);
     const pd = its.filter(i => i.status === 'terkirim').reduce((s, i) => s + Number(i.jumlah || 1), 0);
     const team = [p.petugas, p.petugas_2, p.petugas_3].filter(Boolean).join(', ');
+    const helpersTxt = formatHelpersText(p);
     return `
       <div class="stop" style="margin:0;">
         <div class="stop-head">
@@ -667,7 +914,8 @@ function renderDashboard() {
           ${plotBadge(p.status)}
         </div>
         <div class="meta">${pd}/${pt} kalender terkirim</div>
-        ${team ? `<div class="meta">Tim: <b>${esc(team)}</b></div>` : ''}
+        ${team ? `<div class="meta">Tim utama: <b>${esc(team)}</b></div>` : ''}
+        ${helpersTxt ? `<div class="meta">Bantuan: <b>${esc(helpersTxt)}</b></div>` : ''}
         ${p.waktu_ambil ? `<div class="meta">${esc(p.waktu_ambil)} → ${esc(p.waktu_selesai || 'Berjalan')}</div>` : ''}
       </div>
     `;
@@ -676,7 +924,7 @@ function renderDashboard() {
   const q = norm($('dashSearch').value);
   const rows = state.items.filter(i => {
     if (dashFilter !== 'all' && i.status !== dashFilter) return false;
-    if (q && !norm(i.nama + ' ' + i.area).includes(q)) return false;
+    if (q && !norm(i.nama + ' ' + i.area + ' ' + (i.petugas_nama || '')).includes(q)) return false;
     return true;
   });
 
@@ -704,7 +952,7 @@ function checkReqDup() {
   const hit = state.items.find(i => norm(i.nama) === n || (norm(i.nama).includes(n) && i.plotting_id === activePlotId));
   if (hit) {
     const pn = state.plottings.find(p => p.id === hit.plotting_id)?.nama_rute || '-';
-    el.textContent = `Peringatan duplikat: "${hit.nama}" sudah ada di ${pn}. Pastikan bukan tujuan yang sama.`;
+    el.textContent = `Peringatan duplikat: "${hit.nama}" sudah ada di ${pn}. Pakai tab "Dari Plotingan Lain" supaya tidak dobel.`;
     el.classList.remove('hidden');
   } else {
     el.classList.add('hidden');
@@ -742,6 +990,9 @@ $('btnDlSave').onclick = () => {
   updateItem(id, 'terkirim', note, qty, rem);
 };
 
+$('tabReqTransfer').onclick = () => setReqMode('transfer');
+$('tabReqNew').onclick = () => setReqMode('new');
+$('rqTransferSearch').oninput = renderTransferCandidates;
 $('rqNama').oninput = checkReqDup;
 $('btnRqCancel').onclick = () => $('reqModal').classList.add('hidden');
 $('btnRqSend').onclick = async () => {
@@ -758,7 +1009,7 @@ $('btnRqSend').onclick = async () => {
       catatan: $('rqCatatan').value
     });
     $('reqModal').classList.add('hidden');
-    toast('Pengajuan dikirim! Menunggu ACC Koordinator.');
+    toast('Pengajuan alamat baru dikirim! Menunggu ACC Koordinator.');
     await loadState();
   } catch (e) { toast(e.message, 'err'); }
 };
