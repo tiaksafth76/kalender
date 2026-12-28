@@ -83,6 +83,10 @@
       border: 1px solid var(--line); border-radius: 12px; padding: 12px;
       display: flex; flex-direction: column; gap: 8px; background: #fff;
     }
+    .plot-item.recommended {
+      border: 2px solid var(--brand);
+      background: #f0fdfa;
+    }
     .plot-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 8px; }
     .plot-name { font-weight: 800; font-size: 15px; }
     .plot-meta { font-size: 12px; color: var(--muted); }
@@ -95,6 +99,7 @@
       display: inline-block; padding: 3px 8px; border-radius: 999px;
       font-size: 11px; font-weight: 700; white-space: nowrap;
     }
+    .b-rek { background: var(--brand); color: #fff; }
     .b-tersedia { background: var(--brand-soft); color: var(--brand-dark); }
     .b-dalam { background: var(--info-soft); color: var(--info); }
     .b-tunda { background: var(--warn-soft); color: var(--warn); }
@@ -142,7 +147,7 @@
     <div id="secMasuk">
       <div class="card">
         <h2>Identitas Pengantar</h2>
-        <div class="muted">Pilih nama pengantar yang terdaftar dari Koordinator sebelum mengambil rute.</div>
+        <div class="muted">Pilih nama pengantar — plotingan rekomendasi timmu akan otomatis naik ke paling atas.</div>
         <label>Pengantar 1 (Wajib)</label>
         <select id="selP1"><option value="">-- Pilih Pengantar 1 --</option></select>
 
@@ -318,7 +323,7 @@
             <label>Upload File CSV / TXT (Opsional)</label>
             <input id="kCsvFile" type="file" accept=".csv,.txt,text/csv,text/plain" />
             <label>Atau Tempel Data di Sini</label>
-            <textarea id="kCsvText" style="min-height:130px;" placeholder="Blok A,Rumah,Bpk. Slamet,RT 01,0812345678,2&#10;Blok A,Lembaga,SDN 1 Bogangin,Jalan Utama,,5"></textarea>
+            <textarea id="kCsvText" style="min-height:130px;" placeholder="Kuning (Fajar, Raka, Galih),Rumah,Ndalem Ibu Nyai,Pengasuh PPDS,,25"></textarea>
             <div class="bar-top">
               <button id="btnKImportCsv" class="btn btn-primary btn-sm" type="button">Import Data Tujuan</button>
             </div>
@@ -400,6 +405,19 @@ const norm = s => String(s || '').trim().toLowerCase();
 const urlParams = new URLSearchParams(location.search);
 const isSwitchMode = urlParams.get('ganti') === '1';
 const forceKoorMode = urlParams.get('koor') === '1';
+
+function extractPjNames(plotName) {
+  const m = String(plotName || '').match(/\(([^)]+)\)/);
+  if (!m) return [];
+  return m[1].split(/[,&/]+|\bdan\b/i).map(s => norm(s)).filter(Boolean);
+}
+
+function isRecommendedForActors(plotName, actors) {
+  if (!actors || !actors.length) return false;
+  const pjs = extractPjNames(plotName);
+  if (!pjs.length) return false;
+  return actors.map(norm).some(a => pjs.includes(a));
+}
 
 function getDeviceToken() {
   let t = localStorage.getItem('kalender_device_token');
@@ -538,7 +556,17 @@ function renderPlotList() {
     return;
   }
 
-  box.innerHTML = state.plottings.map(p => {
+  const actors = getSelectedActors();
+  const statusRank = { tersedia: 0, belum_tuntas: 1, dalam_pengiriman: 2, selesai: 3 };
+  const sorted = [...state.plottings].sort((a, b) => {
+    if (a.is_mine !== b.is_mine) return a.is_mine ? -1 : 1;
+    const ra = isRecommendedForActors(a.nama_rute, actors) ? 1 : 0;
+    const rb = isRecommendedForActors(b.nama_rute, actors) ? 1 : 0;
+    if (ra !== rb) return rb - ra;
+    return (statusRank[a.status] ?? 9) - (statusRank[b.status] ?? 9) || (a.id - b.id);
+  });
+
+  box.innerHTML = sorted.map(p => {
     const its = state.items.filter(i => i.plotting_id === p.id);
     const total = its.reduce((s, i) => s + Number(i.jumlah || 1), 0);
     const done = its.filter(i => i.status === 'terkirim').reduce((s, i) => s + Number(i.jumlah || 1), 0);
@@ -547,12 +575,14 @@ function renderPlotList() {
     const canResume = p.is_mine;
     const canClaim = p.status === 'tersedia' || p.status === 'belum_tuntas';
     const disabled = !canResume && !canClaim;
+    const isRec = isRecommendedForActors(p.nama_rute, actors) && p.status !== 'selesai';
     const btnLabel = canResume ? 'Lanjutkan Rute' : (p.status === 'selesai' ? 'Sudah Selesai' : (p.status === 'dalam_pengiriman' ? 'Sedang Diantar Tim Lain' : 'Ambil Rute & Mulai'));
 
     return `
-      <div class="plot-item">
+      <div class="plot-item ${isRec ? 'recommended' : ''}">
         <div class="plot-head">
           <div>
+            ${isRec ? `<div style="margin-bottom:4px;"><span class="badge b-rek">Rekomendasi Tim Kamu</span></div>` : ''}
             <div class="plot-name">${esc(p.nama_rute)}</div>
             <div class="plot-meta">${esc(p.area || 'Tanpa keterangan area')} • ${done}/${total} kalender terkirim</div>
             ${p.status !== 'selesai' && total > 0 ? `<div class="sisa-pill">Sisa bawa: ${sisa} kalender</div>` : ''}
