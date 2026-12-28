@@ -50,6 +50,10 @@
       border-radius: var(--radius); padding: 16px; margin-bottom: 14px;
       box-shadow: 0 1px 2px rgba(0,0,0,0.03);
     }
+    .danger-zone {
+      margin-top: 18px; padding: 12px; border-radius: 12px;
+      border: 1px solid #fecaca; background: #fef2f2;
+    }
     .active-banner {
       background: var(--ok-soft); border: 1px solid #86efac; color: #14532d;
       border-radius: var(--radius); padding: 12px 14px; margin-bottom: 14px;
@@ -208,7 +212,7 @@
             <button class="tab" data-ktab="items">Tujuan & Diambil</button>
             <button class="tab" data-ktab="plots">Plotingan</button>
             <button class="tab" data-ktab="couriers">Pengantar</button>
-            <button class="tab" data-ktab="csv">Import CSV</button>
+            <button class="tab" data-ktab="csv">Import & Reset</button>
             <button class="tab" data-ktab="tarif">Tarif & Rekap</button>
           </div>
 
@@ -314,7 +318,7 @@
             </div>
           </div>
 
-          <!-- TAB: IMPORT CSV -->
+          <!-- TAB: IMPORT CSV & RESET -->
           <div id="ktab-csv" class="hidden">
             <div class="muted">
               Format kolom: <b>Plotting, Jenis (Rumah/Lembaga), Nama Tujuan, Area, No WA, Jumlah</b>.<br/>
@@ -326,6 +330,15 @@
             <textarea id="kCsvText" style="min-height:130px;" placeholder="Kuning (Fajar, Raka, Galih),Rumah,Ndalem Ibu Nyai,Pengasuh PPDS,,25"></textarea>
             <div class="bar-top">
               <button id="btnKImportCsv" class="btn btn-primary btn-sm" type="button">Import Data Tujuan</button>
+            </div>
+
+            <div class="danger-zone">
+              <div style="font-weight:800;color:#991b1b;font-size:13.5px;">Reset Data Plotingan & Tujuan</div>
+              <div class="muted" style="color:#7f1d1d;margin:4px 0 10px;">
+                Menghapus seluruh <b>plotingan, daftar tujuan, dan antrean pengajuan</b> agar kamu bisa impor ulang data baru yang bersih tanpa menumpuk data lama.
+                Daftar <b>nama pengantar & tarif</b> tetap aman.
+              </div>
+              <button id="btnKResetData" class="btn btn-danger btn-sm" type="button">Reset Data Plotingan & Tujuan</button>
             </div>
           </div>
 
@@ -1026,6 +1039,20 @@ $('btnKImportCsv').onclick = async () => {
     const r = await api('/api/admin/import-csv', 'POST', { text: $('kCsvText').value }, true);
     $('kCsvText').value = ''; $('kCsvFile').value = '';
     toast(`Berhasil import ${r.imported} tujuan (${r.createdPlots} plotingan baru).`);
+    await loadState();
+  } catch (e) { toast(e.message, 'err'); }
+};
+
+$('btnKResetData').onclick = async () => {
+  if (!confirm('Hapus SEMUA plotingan, daftar tujuan, dan antrean pengajuan? (Nama pengantar & tarif tetap aman.)')) return;
+  const typed = prompt('Ketik kata RESET (huruf besar) untuk mengonfirmasi:');
+  if (typed !== 'RESET') {
+    toast('Reset dibatalkan.', 'err');
+    return;
+  }
+  try {
+    await api('/api/admin/reset-data', 'POST', { confirm: 'RESET' }, true);
+    toast('Semua data plotingan & tujuan berhasil dibersihkan. Silakan impor CSV baru.');
     await loadState();
   } catch (e) { toast(e.message, 'err'); }
 };
