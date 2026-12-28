@@ -223,6 +223,238 @@ async function syncSantriToItems(env) {
   }
 }
 
+async function syncSmpToItems(env) {
+  try {
+    const agg = await env.DB.prepare(
+      `SELECT COUNT(*) AS cnt,
+              COALESCE(SUM(jumlah), 0) AS total_qty,
+              COALESCE(SUM(qty_diambil), 0) AS diambil_qty
+       FROM pickup_entries
+       WHERE kategori = 'smp'`
+    ).first();
+
+    const cnt = Number(agg?.cnt || 0);
+    if (cnt === 0) {
+      await env.DB.prepare(
+        `DELETE FROM items WHERE petugas_nama = 'Loket Pengambilan' AND nama = 'SMP (Diambil di Loket)'`
+      ).run();
+      return { synced: false, reason: 'empty' };
+    }
+
+    const totalQty = Number(agg?.total_qty || 0);
+    const diambilQty = Math.min(totalQty, Number(agg?.diambil_qty || 0));
+    const sisaQty = Math.max(0, totalQty - diambilQty);
+    const ts = nowWIB();
+
+    const parent = await env.DB.prepare(
+      `SELECT id, plotting_id, urutan, jenis, nama, area
+       FROM items
+       WHERE LOWER(TRIM(nama)) = 'smp' AND COALESCE(parent_item_id, 0) = 0
+       ORDER BY id ASC
+       LIMIT 1`
+    ).first();
+
+    if (!parent) {
+      return { synced: false, reason: 'parent_not_found' };
+    }
+
+    const child = await env.DB.prepare(
+      `SELECT id FROM items
+       WHERE parent_item_id = ? AND nama = 'SMP (Diambil di Loket)'
+       ORDER BY id ASC
+       LIMIT 1`
+    ).bind(parent.id).first();
+
+    if (sisaQty === 0 && diambilQty > 0) {
+      await env.DB.prepare(
+        `UPDATE items
+         SET jumlah = ?, status = 'terkirim', locked = 1,
+             catatan = 'Semua santri SMP sudah mengambil di Loket Ambil',
+             petugas_nama = 'Loket Pengambilan', kendaraan_nama = '-', waktu_update = ?
+         WHERE id = ?`
+      ).bind(diambilQty, ts, parent.id).run();
+      if (child) {
+        await env.DB.prepare(`DELETE FROM items WHERE id = ?`).bind(child.id).run();
+      }
+      await tryAutoFinishPlot(env, parent.plotting_id);
+    } else if (sisaQty > 0 && diambilQty > 0) {
+      await env.DB.prepare(
+        `UPDATE items
+         SET jumlah = ?, status = 'belum', locked = 0,
+             petugas_nama = '', kendaraan_nama = ''
+         WHERE id = ?`
+      ).bind(sisaQty, parent.id).run();
+
+      if (child) {
+        await env.DB.prepare(
+          `UPDATE items
+           SET jumlah = ?, status = 'terkirim', locked = 1,
+               catatan = 'Sinkron otomatis dari Loket Ambil',
+               petugas_nama = 'Loket Pengambilan', kendaraan_nama = '-', waktu_update = ?
+           WHERE id = ?`
+        ).bind(diambilQty, ts, child.id).run();
+      } else {
+        const maxRow = await env.DB.prepare(
+          `SELECT COALESCE(MAX(urutan), 0) AS mx FROM items WHERE plotting_id = ?`
+        ).bind(parent.plotting_id).first();
+        await env.DB.prepare(
+          `INSERT INTO items (plotting_id, urutan, jenis, nama, area, no_wa, jumlah, status, locked, catatan, petugas_nama, kendaraan_nama, waktu_update, dari_sisa, parent_item_id)
+           VALUES (?, ?, ?, 'SMP (Diambil di Loket)', ?, '', ?, 'terkirim', 1, 'Sinkron otomatis dari Loket Ambil', 'Loket Pengambilan', '-', ?, 0, ?)`
+        ).bind(
+          parent.plotting_id,
+          Number(maxRow?.mx || 0) + 1,
+          parent.jenis || 'lembaga',
+          parent.area || '',
+          diambilQty,
+          ts,
+          parent.id
+        ).run();
+      }
+
+      await env.DB.prepare(
+        `UPDATE plottings SET status = 'belum_tuntas', waktu_selesai = '' WHERE id = ? AND status = 'selesai'`
+      ).bind(parent.plotting_id).run();
+    } else {
+      await env.DB.prepare(
+        `UPDATE items
+         SET jumlah = ?, status = 'belum', locked = 0,
+             petugas_nama = '', kendaraan_nama = ''
+         WHERE id = ?`
+      ).bind(totalQty, parent.id).run();
+      if (child) {
+        await env.DB.prepare(`DELETE FROM items WHERE id = ?`).bind(child.id).run();
+      }
+      await env.DB.prepare(
+        `UPDATE plottings SET status = 'belum_tuntas', waktu_selesai = '' WHERE id = ? AND status = 'selesai'`
+      ).bind(parent.plotting_id).run();
+    }
+
+    return { synced: true, total: totalQty, diambil: diambilQty, sisa: sisaQty };
+  } catch (e) {
+    return { synced: false, error: String(e?.message || e) };
+  }
+}
+
+async function syncPoSisaToItems(env) {
+  try {
+    const agg = await env.DB.prepare(
+      `SELECT COUNT(*) AS cnt,
+              COALESCE(SUM(jumlah), 0) AS total_qty,
+              COALESCE(SUM(qty_diambil), 0) AS diambil_qty
+       FROM pickup_entries
+       WHERE kategori IN ('po', 'sisa_bebas')`
+    ).first();
+
+    const parent = await env.DB.prepare(
+      `SELECT id, plotting_id, urutan, jenis, nama, area, jumlah, status, petugas_nama
+       FROM items
+       WHERE COALESCE(parent_item_id, 0) = 0
+         AND (LOWER(TRIM(nama)) = 'pre-order' OR LOWER(area) LIKE '%sisa%')
+       ORDER BY CASE WHEN LOWER(TRIM(nama)) = 'pre-order' THEN 0 ELSE 1 END, id ASC
+       LIMIT 1`
+    ).first();
+
+    if (!parent) {
+      return { synced: false, reason: 'parent_not_found' };
+    }
+
+    const child = await env.DB.prepare(
+      `SELECT id, jumlah FROM items
+       WHERE parent_item_id = ? AND nama = 'Pre-Order / Sisa (Diambil di Loket)'
+       ORDER BY id ASC
+       LIMIT 1`
+    ).bind(parent.id).first();
+
+    const parentQty = Math.max(0, Number(parent.jumlah || 0));
+    const childQty = Math.max(0, Number(child?.jumlah || 0));
+    const currentPoolTotal = parentQty + childQty;
+    const rawDiambil = Math.max(0, Number(agg?.diambil_qty || 0));
+    const diambilQty = Math.min(currentPoolTotal, rawDiambil);
+    const sisaQty = Math.max(0, currentPoolTotal - diambilQty);
+    const ts = nowWIB();
+
+    if (diambilQty === 0) {
+      if (child || parent.petugas_nama === 'Loket Pengambilan') {
+        await env.DB.prepare(
+          `UPDATE items
+           SET jumlah = ?, status = 'belum', locked = 0,
+               petugas_nama = '', kendaraan_nama = ''
+           WHERE id = ?`
+        ).bind(currentPoolTotal, parent.id).run();
+        if (child) {
+          await env.DB.prepare(`DELETE FROM items WHERE id = ?`).bind(child.id).run();
+        }
+        await env.DB.prepare(
+          `UPDATE plottings SET status = 'belum_tuntas', waktu_selesai = '' WHERE id = ? AND status = 'selesai'`
+        ).bind(parent.plotting_id).run();
+      }
+      return { synced: true, pool_total: currentPoolTotal, diambil: 0, sisa: currentPoolTotal };
+    }
+
+    if (sisaQty === 0 && currentPoolTotal > 0) {
+      await env.DB.prepare(
+        `UPDATE items
+         SET jumlah = ?, status = 'terkirim', locked = 1,
+             catatan = 'Semua PO/Sisa sudah diambil di Loket Ambil',
+             petugas_nama = 'Loket Pengambilan', kendaraan_nama = '-', waktu_update = ?
+         WHERE id = ?`
+      ).bind(currentPoolTotal, ts, parent.id).run();
+      if (child) {
+        await env.DB.prepare(`DELETE FROM items WHERE id = ?`).bind(child.id).run();
+      }
+      await tryAutoFinishPlot(env, parent.plotting_id);
+    } else if (sisaQty > 0) {
+      await env.DB.prepare(
+        `UPDATE items
+         SET jumlah = ?, status = 'belum', locked = 0,
+             petugas_nama = '', kendaraan_nama = ''
+         WHERE id = ?`
+      ).bind(sisaQty, parent.id).run();
+
+      if (child) {
+        await env.DB.prepare(
+          `UPDATE items
+           SET jumlah = ?, status = 'terkirim', locked = 1,
+               catatan = 'Sinkron otomatis dari Loket Ambil (PO / Sisa Bebas)',
+               petugas_nama = 'Loket Pengambilan', kendaraan_nama = '-', waktu_update = ?
+           WHERE id = ?`
+        ).bind(diambilQty, ts, child.id).run();
+      } else {
+        const maxRow = await env.DB.prepare(
+          `SELECT COALESCE(MAX(urutan), 0) AS mx FROM items WHERE plotting_id = ?`
+        ).bind(parent.plotting_id).first();
+        await env.DB.prepare(
+          `INSERT INTO items (plotting_id, urutan, jenis, nama, area, no_wa, jumlah, status, locked, catatan, petugas_nama, kendaraan_nama, waktu_update, dari_sisa, parent_item_id)
+           VALUES (?, ?, ?, 'Pre-Order / Sisa (Diambil di Loket)', ?, '', ?, 'terkirim', 1, 'Sinkron otomatis dari Loket Ambil (PO / Sisa Bebas)', 'Loket Pengambilan', '-', ?, 0, ?)`
+        ).bind(
+          parent.plotting_id,
+          Number(maxRow?.mx || 0) + 1,
+          parent.jenis || 'lembaga',
+          parent.area || 'Sisa',
+          diambilQty,
+          ts,
+          parent.id
+        ).run();
+      }
+
+      await env.DB.prepare(
+        `UPDATE plottings SET status = 'belum_tuntas', waktu_selesai = '' WHERE id = ? AND status = 'selesai'`
+      ).bind(parent.plotting_id).run();
+    }
+
+    return { synced: true, pool_total: currentPoolTotal, diambil: diambilQty, sisa: sisaQty };
+  } catch (e) {
+    return { synced: false, error: String(e?.message || e) };
+  }
+}
+
+async function syncPickupCategoryToItems(env, kategori) {
+  if (isSantriCat(kategori)) return syncSantriToItems(env);
+  if (kategori === 'smp') return syncSmpToItems(env);
+  if (kategori === 'po' || kategori === 'sisa_bebas') return syncPoSisaToItems(env);
+  return null;
+}
+
 function resolveLoketAuth(req, env) {
   const adminPin = String(env.ADMIN_PIN || '').trim();
   const loketPin = String(env.LOKET_PIN || '').trim();
@@ -253,8 +485,10 @@ async function getSisaPoolInfo(env) {
   const poolRow = await env.DB.prepare(
     `SELECT COALESCE(SUM(jumlah), 0) AS total
      FROM items
-     WHERE status = 'belum'
-       AND (LOWER(TRIM(nama)) = 'pre-order' OR LOWER(area) LIKE '%sisa%')`
+     WHERE (
+       (status = 'belum' AND (LOWER(TRIM(nama)) = 'pre-order' OR LOWER(area) LIKE '%sisa%'))
+       OR (petugas_nama = 'Loket Pengambilan' AND (nama = 'Pre-Order / Sisa (Diambil di Loket)' OR (LOWER(TRIM(nama)) = 'pre-order' AND status = 'terkirim')))
+     )`
   ).first();
   const poRow = await env.DB.prepare(
     `SELECT COALESCE(SUM(jumlah), 0) AS total FROM pickup_entries WHERE kategori = 'po'`
@@ -414,7 +648,7 @@ async function deductFromSisaPool(env, qty) {
       ok: false,
       status: 409,
       error: 'Sisa Pre-Order berstatus Belum tidak ditemukan atau sudah habis (0). Matikan centang Ambil dari Sisa jika ini tambahan di luar 1.500.'
-    };
+      };
   }
 
   const beforeQty = Number(pool.jumlah || 0);
@@ -1553,8 +1787,9 @@ export default {
             petugas,
             role: auth.role
           });
-          const santriSync = isSantriCat(item?.kategori) ? await syncSantriToItems(env) : null;
-          return json({ ok: true, item, santri_sync: santriSync });
+          const santriSync = await syncPickupCategoryToItems(env, item?.kategori);
+          const sisaInfo = (item?.kategori === 'po' || item?.kategori === 'sisa_bebas') ? await getSisaPoolInfo(env) : null;
+          return json({ ok: true, item, sisa_info: sisaInfo, santri_sync: santriSync });
         }
 
         if (req.method === 'POST' && path === '/api/pickups/add') {
@@ -1606,8 +1841,8 @@ export default {
             petugas: String(body.petugas || '').trim() || (auth.role === 'admin' ? 'Koordinator' : 'Loket'),
             role: auth.role
           });
+          const santriSync = await syncPickupCategoryToItems(env, kategori);
           const sisaInfo = (kategori === 'po' || kategori === 'sisa_bebas') ? await getSisaPoolInfo(env) : null;
-          const santriSync = isSantriCat(kategori) ? await syncSantriToItems(env) : null;
           return json({ ok: true, item, sisa_info: sisaInfo, santri_sync: santriSync });
         }
 
@@ -1649,8 +1884,8 @@ export default {
             petugas: String(body.petugas || '').trim() || (auth.role === 'admin' ? 'Koordinator' : 'Loket'),
             role: auth.role
           });
+          const santriSync = await syncPickupCategoryToItems(env, item?.kategori);
           const sisaInfo = (item?.kategori === 'po' || item?.kategori === 'sisa_bebas') ? await getSisaPoolInfo(env) : null;
-          const santriSync = isSantriCat(item?.kategori) ? await syncSantriToItems(env) : null;
           return json({ ok: true, item, sisa_info: sisaInfo, santri_sync: santriSync });
         }
 
@@ -1675,8 +1910,8 @@ export default {
             petugas: String(body.petugas || '').trim() || 'Koordinator',
             role: auth.role
           });
+          const santriSync = await syncPickupCategoryToItems(env, cur.kategori);
           const sisaInfo = (cur.kategori === 'po' || cur.kategori === 'sisa_bebas') ? await getSisaPoolInfo(env) : null;
-          const santriSync = isSantriCat(cur.kategori) ? await syncSantriToItems(env) : null;
           return json({ ok: true, sisa_info: sisaInfo, santri_sync: santriSync });
         }
 
@@ -1758,8 +1993,8 @@ export default {
             await env.DB.batch(stmts.slice(i, i + 100));
           }
 
+          const santriSync = await syncPickupCategoryToItems(env, kategori);
           const sisaInfo = (kategori === 'po' || kategori === 'sisa_bebas') ? await getSisaPoolInfo(env) : null;
-          const santriSync = isSantriCat(kategori) ? await syncSantriToItems(env) : null;
           let quotaWarning = '';
           if (sisaInfo && kategori === 'sisa_bebas' && sisaInfo.po_total + sisaInfo.sisa_used > sisaInfo.pool_total) {
             quotaWarning = `Perhatian: total PO + Sisa Bebas (${sisaInfo.po_total + sisaInfo.sisa_used}) melebihi kuota induk Pre-Order (${sisaInfo.pool_total}).`;
@@ -1788,8 +2023,8 @@ export default {
             petugas: String(body.petugas || '').trim() || 'Koordinator',
             role: auth.role
           });
+          const santriSync = await syncPickupCategoryToItems(env, kategori);
           const sisaInfo = (kategori === 'po' || kategori === 'sisa_bebas') ? await getSisaPoolInfo(env) : null;
-          const santriSync = isSantriCat(kategori) ? await syncSantriToItems(env) : null;
           return json({ ok: true, deleted: Number(del.meta?.changes || 0), sisa_info: sisaInfo, santri_sync: santriSync });
         }
 
