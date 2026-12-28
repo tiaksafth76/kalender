@@ -104,6 +104,8 @@
     }
     .row.done { background: #f8fafc; border-color: #d1fae5; }
     .row.partial { background: #fffbeb; border-color: #fde68a; }
+    .row.unpaid:not(.done) { border-left: 4px solid var(--warn); background: #fffdf5; }
+    .unpaid-note { font-size: 11.5px; color: #92400e; background: var(--warn-soft); padding: 4px 8px; border-radius: 7px; margin-top: 5px; display: inline-block; font-weight: 700; }
     .row-top { display: flex; justify-content: space-between; align-items: flex-start; gap: 10px; }
     .row-main { min-width: 0; flex: 1; }
     .row-name { font-size: 14.5px; font-weight: 800; word-break: break-word; }
@@ -216,7 +218,10 @@
             <button id="btnOpenAdd" class="btn btn-primary btn-sm" type="button">+ Tambah</button>
           </div>
         </div>
-        <input id="inSearch" placeholder="Cari nama, kamar, kelas, atau kode pesanan..." />
+        <div class="grid2">
+          <input id="inSearch" placeholder="Cari nama, kamar, kelas, atau kode pesanan..." />
+          <select id="selKelompok"><option value="">Semua Kamar / Kelompok</option></select>
+        </div>
         <div class="meta" id="resultCount" style="margin-top:6px;"></div>
       </div>
 
@@ -345,6 +350,7 @@
       role: 'petugas',
       cat: 'santri_putra',
       filter: 'all',
+      kelompokFilter: '',
       search: '',
       cache: {},
       sisaInfo: null,
@@ -366,6 +372,10 @@
 
     function norm(s) {
       return String(s || '').trim().toLowerCase();
+    }
+
+    function isSantriCat(cat) {
+      return cat === 'santri_putra' || cat === 'santri_putri';
     }
 
     function fmtWib(iso) {
@@ -465,8 +475,13 @@
       document.querySelectorAll('#catTabs .tab-btn').forEach(b => {
         b.classList.toggle('active', b.dataset.cat === cat);
       });
-      $('chipBelumLunas').classList.toggle('hidden', cat !== 'po');
-      if (cat !== 'po' && state.filter === 'belum_lunas') state.filter = 'all';
+      const isSantri = isSantriCat(cat);
+      const showUnpaidChip = isSantri || cat === 'po';
+      $('chipBelumLunas').classList.toggle('hidden', !showUnpaidChip);
+      if (!showUnpaidChip && state.filter === 'belum_lunas') state.filter = 'all';
+      const chipSebagian = document.querySelector('#filterChips button[data-f="sebagian"]');
+      if (chipSebagian) chipSebagian.classList.toggle('hidden', isSantri);
+      if (isSantri && state.filter === 'sebagian') state.filter = 'all';
       document.querySelectorAll('#filterChips .chip').forEach(c => {
         c.classList.toggle('active', c.dataset.f === state.filter);
       });
@@ -502,8 +517,16 @@
         sisaBar.classList.add('hidden');
       }
 
+      const kelompokSel = $('selKelompok');
+      const groups = [...new Set(items.map(i => String(i.kelompok || '').trim()).filter(Boolean))].sort((a, b) => a.localeCompare(b, 'id'));
+      if (state.kelompokFilter && !groups.includes(state.kelompokFilter)) state.kelompokFilter = '';
+      kelompokSel.innerHTML = `<option value="">${isSantri ? 'Semua Kamar' : 'Semua Kamar / Kelompok'}</option>` +
+        groups.map(g => `<option value="${esc(g)}">${esc(g)}</option>`).join('');
+      kelompokSel.value = state.kelompokFilter;
+
       const q = state.search.trim().toLowerCase();
       const filtered = items.filter(it => {
+        if (state.kelompokFilter && String(it.kelompok || '').trim() !== state.kelompokFilter) return false;
         if (state.filter === 'belum' && it.status !== 'belum') return false;
         if (state.filter === 'sebagian' && it.status !== 'sebagian') return false;
         if (state.filter === 'diambil' && it.status !== 'diambil') return false;
@@ -535,37 +558,39 @@
             ? `<span class="badge b-warn">Sebagian (${qd}/${jumlah})</span>`
             : '<span class="badge b-warn">Belum</span>';
 
-        const payBadge = it.payment_status === 'belum_lunas'
-          ? '<span class="badge b-bad">Belum Lunas</span>'
+        const isUnpaid = it.payment_status === 'belum_lunas';
+        const payBadge = isUnpaid
+          ? '<span class="badge b-warn">Belum Lunas</span>'
           : it.payment_status === 'cod'
             ? '<span class="badge b-warn">COD</span>'
-            : '';
+            : (isSantri ? '<span class="badge b-ok">Lunas</span>' : '');
 
         const srcBadge = it.source === 'web_po'
           ? `<span class="badge b-info">Web PO${it.external_ref ? ' #' + esc(it.external_ref) : ''}</span>`
           : '';
 
         return `
-          <div class="row ${isDone ? 'done' : isPartial ? 'partial' : ''}">
+          <div class="row ${isDone ? 'done' : isPartial ? 'partial' : ''} ${isUnpaid ? 'unpaid' : ''}">
             <div class="row-top">
               <div class="row-main">
                 <div class="row-name">${esc(it.nama)}</div>
-                <div class="meta">${esc(it.kelompok || '-')}${it.catatan ? ' • ' + esc(it.catatan) : ''}</div>
+                <div class="meta">${isSantri ? 'Kamar: ' : ''}${esc(it.kelompok || '-')}${it.catatan ? ' • ' + esc(it.catatan) : ''}</div>
                 <div class="badges">
                   <span class="badge b-gray">${jumlah} pcs</span>
                   ${statusBadge}
                   ${payBadge}
                   ${srcBadge}
                 </div>
+                ${(!isDone && isUnpaid) ? `<div class="unpaid-note">⚠ Belum Lunas — tetap boleh diserahkan</div>` : ''}
                 ${(isDone || isPartial) ? `<div class="meta" style="margin-top:4px;">Oleh: <b>${esc(it.diambil_oleh || '-')}</b> • ${esc(fmtWib(it.diambil_at))}</div>` : ''}
               </div>
             </div>
             <div class="row-actions">
               ${!isDone
-                ? `<button class="btn btn-ok btn-sm" data-act="ambil" data-id="${it.id}" ${isBusy ? 'disabled' : ''} type="button">${isPartial ? 'Ambil Sisa (' + rem + ')' : 'Ambil'}</button>`
+                ? `<button class="btn btn-ok btn-sm" data-act="ambil" data-id="${it.id}" ${isBusy ? 'disabled' : ''} type="button">${isPartial ? 'Ambil Sisa (' + rem + ')' : (isSantri ? 'Ceklis Diambil (' + jumlah + ')' : 'Ambil')}</button>`
                 : ''
               }
-              ${(!isDone && rem > 1)
+              ${(!isSantri && !isDone && rem > 1)
                 ? `<button class="btn btn-warn btn-sm" data-act="sebagian" data-id="${it.id}" ${isBusy ? 'disabled' : ''} type="button">Sebagian</button>`
                 : ''
               }
@@ -605,12 +630,13 @@
           })
         });
         updateItemInCache(state.cat, data.item);
+        const unpaidNote = (action !== 'batal' && item.payment_status === 'belum_lunas') ? ' (Peringatan: Belum Lunas)' : '';
         const msg = action === 'ambil'
-          ? ('Ditandai diambil: ' + item.nama)
+          ? ('Ditandai diambil: ' + item.nama + unpaidNote)
           : action === 'sebagian'
-            ? (`Diambil +${qtyAdd} pcs untuk ${item.nama}`)
+            ? (`Diambil +${qtyAdd} pcs untuk ${item.nama}${unpaidNote}`)
             : ('Status dibatalkan: ' + item.nama);
-        showToast(msg);
+        showToast(msg, unpaidNote ? 'warn' : 'ok');
       } catch (e) {
         if (e.status === 409 && e.data && e.data.item) {
           updateItemInCache(state.cat, e.data.item);
@@ -629,8 +655,8 @@
       $('fKat').value = state.cat;
       $('fNama').value = '';
       $('fKelompok').value = '';
-      $('fJumlah').value = '1';
-      $('fPay').value = 'lunas';
+      $('fJumlah').value = isSantriCat(state.cat) ? '3' : '1';
+      $('fPay').value = isSantriCat(state.cat) ? 'belum_lunas' : 'lunas';
       $('fCatatan').value = '';
       $('fOverride').checked = false;
       toggleFormExtras();
@@ -654,7 +680,12 @@
 
     function toggleFormExtras() {
       const kat = $('fKat').value;
-      $('fPayWrap').classList.toggle('hidden', !['po', 'sisa_bebas'].includes(kat));
+      const showPay = isSantriCat(kat) || ['po', 'sisa_bebas'].includes(kat);
+      $('fPayWrap').classList.toggle('hidden', !showPay);
+      if (!state.editId) {
+        $('fJumlah').value = isSantriCat(kat) ? '3' : '1';
+        $('fPay').value = isSantriCat(kat) ? 'belum_lunas' : 'lunas';
+      }
       $('fOverrideWrap').classList.toggle('hidden', !(state.role === 'admin' && kat === 'sisa_bebas' && !state.editId));
     }
 
@@ -704,7 +735,13 @@
       const b = e.target.closest('button[data-cat]');
       if (!b) return;
       state.cat = b.dataset.cat;
+      state.kelompokFilter = '';
       loadCategory(state.cat, false);
+    });
+
+    $('selKelompok').addEventListener('change', (e) => {
+      state.kelompokFilter = e.target.value;
+      renderAll();
     });
 
     $('btnRefresh').addEventListener('click', () => loadCategory(state.cat, true));
@@ -785,7 +822,7 @@
       const nama = $('fNama').value.trim();
       const kelompok = $('fKelompok').value.trim();
       const jumlah = Math.max(1, Number($('fJumlah').value) || 1);
-      const payment_status = ['po', 'sisa_bebas'].includes(kategori) ? $('fPay').value : 'lunas';
+      const payment_status = (isSantriCat(kategori) || ['po', 'sisa_bebas'].includes(kategori)) ? $('fPay').value : 'lunas';
       const catatan = $('fCatatan').value.trim();
       const override = $('fOverride').checked;
       if (!nama) return showToast('Nama wajib diisi.', 'warn');
@@ -824,10 +861,20 @@
     });
 
     // Modal import CSV & bersihkan tab (Koordinator)
+    function updateImportHint() {
+      const kat = $('impKat').value;
+      if (isSantriCat(kat)) {
+        $('impText').placeholder = 'Ahmad Fauzi,Al-Falah 2,3,Lunas,\nMuhammad Raka,Al-Hidayah 1,,Belum Lunas,';
+      } else {
+        $('impText').placeholder = 'Ahmad Fauzi,Al-Falah 2,1,lunas,\nBudi Santoso,8A,1,cod,Bayar di loket';
+      }
+    }
+    $('impKat').addEventListener('change', updateImportHint);
     $('btnOpenImport').addEventListener('click', () => {
       $('impKat').value = state.cat;
       $('impFile').value = '';
       $('impText').value = '';
+      updateImportHint();
       $('modalImport').classList.remove('hidden');
     });
     $('btnCloseImport').addEventListener('click', () => $('modalImport').classList.add('hidden'));
