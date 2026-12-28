@@ -103,6 +103,135 @@ function detectDelimiter(text) {
   return ',';
 }
 
+// Cari baris pool Sisa (Pre-Order / area mengandung 'sisa') yang masih berstatus 'belum'
+async function findAvailableSisaPool(env) {
+  return await env.DB.prepare(
+    `SELECT id, plotting_id, jenis, nama, area, jumlah
+     FROM items
+     WHERE status = 'belum'
+       AND (LOWER(TRIM(nama)) = 'pre-order' OR LOWER(area) LIKE '%sisa%')
+     ORDER BY CASE WHEN LOWER(TRIM(nama)) = 'pre-order' THEN 0 ELSE 1 END, id ASC
+     LIMIT 1`
+  ).first();
+}
+
+// Potong stok dari Pre-Order secara atomik (hanya jika status='belum' dan stok cukup)
+async function deductFromSisaPool(env, qty) {
+  const pool = await findAvailableSisaPool(env);
+  if (!pool) {
+    return {
+      ok: false,
+      status: 409,
+      error: 'Sisa Pre-Order berstatus Belum tidak ditemukan atau sudah habis (0). Matikan centang Ambil dari Sisa jika ini tambahan di luar 1.500.'
+    };
+  }
+
+  const beforeQty = Number(pool.jumlah || 0);
+  if (beforeQty < qty) {
+    return {
+      ok: false,
+      status: 409,
+      error: `Sisa Pre-Order tidak cukup (tersedia: ${beforeQty}, dibutuhkan: ${qty}). Matikan centang Ambil dari Sisa jika ini tambahan di luar 1.500.`
+    };
+  }
+
+  let res;
+  let afterQty = beforeQty - qty;
+  if (afterQty === 0) {
+    res = await env.DB.prepare(
+      `DELETE FROM items WHERE id = ? AND status = 'belum' AND jumlah = ?`
+    ).bind(pool.id, beforeQty).run();
+  } else {
+    res = await env.DB.prepare(
+      `UPDATE items SET jumlah = jumlah - ? WHERE id = ? AND status = 'belum' AND jumlah >= ?`
+    ).bind(qty, pool.id, qty).run();
+  }
+
+  if (!res?.meta || Number(res.meta.changes || 0) === 0) {
+    return {
+      ok: false,
+      status: 409,
+      error: 'Sisa Pre-Order baru saja berubah karena transaksi lain. Silakan segarkan halaman lalu coba lagi.'
+    };
+  }
+
+  if (afterQty === 0) {
+    await tryAutoFinishPlot(env, pool.plotting_id);
+  }
+
+  return {
+    ok: true,
+    pool_id: pool.id,
+    pool_name: pool.nama,
+    pool_plot_id: pool.plotting_id,
+    sisa_before: beforeQty,
+    sisa_after: afterQty
+  };
+}
+
+// Kembalikan stok ke pool Pre-Order berstatus 'belum' (buat ulang baris jika sebelumnya habis ke 0)
+async function restoreToSisaPool(env, qty) {
+  const pool = await findAvailableSisaPool(env);
+  if (pool) {
+    await env.DB.prepare(
+      `UPDATE items SET jumlah = jumlah + ? WHERE id = ?`
+    ).bind(qty, pool.id).run();
+    await env.DB.prepare(
+      `UPDATE plottings SET status = 'belum_tuntas', waktu_selesai = '' WHERE id = ? AND status = 'selesai'`
+    ).bind(pool.plotting_id).run();
+    return {
+      restored: true,
+      restored_qty: qty,
+      sisa_after: Number(pool.jumlah || 0) + qty,
+      pool_name: pool.nama
+    };
+  }
+
+  // Jika baris Pre-Order 'belum' sebelumnya sudah terhapus karena tepat 0
+  const anyRef = await env.DB.prepare(
+    `SELECT plotting_id, nama, area FROM items
+     WHERE LOWER(TRIM(nama)) = 'pre-order' OR LOWER(area) LIKE '%sisa%'
+     ORDER BY CASE WHEN LOWER(TRIM(nama)) = 'pre-order' THEN 0 ELSE 1 END, id DESC
+     LIMIT 1`
+  ).first();
+
+  let targetPlotId = anyRef?.plotting_id || null;
+  let targetNama = anyRef?.nama || 'Pre-Order';
+  let targetArea = anyRef?.area || 'Promosi (SISA)';
+
+  if (!targetPlotId) {
+    const sianPlot = await env.DB.prepare(
+      `SELECT id FROM plottings WHERE LOWER(TRIM(nama_rute)) = 'sian' LIMIT 1`
+    ).first();
+    const firstPlot = sianPlot || await env.DB.prepare(`SELECT id FROM plottings ORDER BY id ASC LIMIT 1`).first();
+    targetPlotId = firstPlot?.id || null;
+  }
+
+  if (!targetPlotId) {
+    return { restored: false, restored_qty: 0, sisa_after: 0 };
+  }
+
+  const maxRow = await env.DB.prepare(
+    `SELECT COALESCE(MAX(urutan), 0) AS mx FROM items WHERE plotting_id = ?`
+  ).bind(targetPlotId).first();
+
+  await env.DB.prepare(
+    `INSERT INTO items (plotting_id, urutan, jenis, nama, area, no_wa, jumlah, status, locked, catatan, dari_sisa)
+     VALUES (?, ?, 'lembaga', ?, ?, '', ?, 'belum', 0, '', 0)`
+  ).bind(targetPlotId, Number(maxRow?.mx || 0) + 1, targetNama, targetArea, qty).run();
+
+  await env.DB.prepare(
+    `UPDATE plottings SET status = 'belum_tuntas', waktu_selesai = '' WHERE id = ? AND status = 'selesai'`
+  ).bind(targetPlotId).run();
+
+  return {
+    restored: true,
+    restored_qty: qty,
+    sisa_after: qty,
+    pool_name: targetNama
+  };
+}
+
 async function tryAutoFinishPlot(env, plottingId) {
   const itemStats = await env.DB.prepare(
     `SELECT COUNT(*) AS total,
@@ -181,7 +310,8 @@ export default {
 
         const itemsRes = await env.DB.prepare(
           `SELECT id, plotting_id, urutan, jenis, nama, area, no_wa, jumlah,
-                  status, locked, catatan, petugas_nama, kendaraan_nama, waktu_update
+                  status, locked, catatan, petugas_nama, kendaraan_nama, waktu_update,
+                  COALESCE(dari_sisa, 0) AS dari_sisa
            FROM items ORDER BY plotting_id ASC, urutan ASC, id ASC`
         ).all();
 
@@ -335,7 +465,7 @@ export default {
         const teamLabel = [plot.petugas, plot.petugas_2, plot.petugas_3].filter(Boolean).join(', ');
         const currentQty = Math.max(1, Number(item.jumlah || 1));
 
-        // Kirim sebagian oleh pengantar (misal 30 dari 894 Santri)
+        // Kirim sebagian oleh pengantar (misal 30 dari 837 Santri)
         if (newStatus === 'terkirim' && body.qty !== undefined && body.qty !== null && String(body.qty).trim() !== '') {
           const reqQty = Math.floor(Number(body.qty));
           if (!Number.isFinite(reqQty) || reqQty < 1 || reqQty > currentQty) {
@@ -352,8 +482,8 @@ export default {
             const splitName = catatan ? `${item.nama} — ${catatan}` : `${item.nama} (Sebagian)`;
 
             await env.DB.prepare(
-              `INSERT INTO items (plotting_id, urutan, jenis, nama, area, no_wa, jumlah, status, locked, catatan, petugas_nama, kendaraan_nama, waktu_update)
-               VALUES (?, ?, ?, ?, ?, ?, ?, 'terkirim', 1, ?, ?, ?, ?)`
+              `INSERT INTO items (plotting_id, urutan, jenis, nama, area, no_wa, jumlah, status, locked, catatan, petugas_nama, kendaraan_nama, waktu_update, dari_sisa)
+               VALUES (?, ?, ?, ?, ?, ?, ?, 'terkirim', 1, ?, ?, ?, ?, ?)`
             ).bind(
               item.plotting_id,
               Number(maxRow?.mx || 0) + 1,
@@ -365,7 +495,8 @@ export default {
               catatan,
               teamLabel,
               plot.kendaraan || '',
-              ts
+              ts,
+              Number(item.dari_sisa || 0)
             ).run();
 
             return json({ ok: true, split: true, taken: reqQty, remaining, waktu_update: ts, auto_finished: false, waiting_acc_count: 0 });
@@ -619,6 +750,7 @@ export default {
           return json({ ok: true, status: nextStatus });
         }
 
+        // Tambah tujuan manual (opsional potong atomik dari sisa Pre-Order)
         if (req.method === 'POST' && path === '/api/admin/add-item') {
           const b = await req.json();
           const plotId = Number(b.plotting_id);
@@ -626,21 +758,35 @@ export default {
           const nama = String(b.nama || '').trim();
           const area = String(b.area || '').trim();
           const no_wa = String(b.no_wa || '').trim();
-          const jumlah = Math.max(1, Number(b.jumlah || 1));
+          const jumlah = Math.max(1, Math.floor(Number(b.jumlah || 1)));
           const catatan = String(b.catatan || '').trim();
+          const potongSisa = Boolean(b.potong_sisa);
           if (!plotId || !nama) return json({ ok: false, error: 'Plotingan dan nama tujuan wajib diisi.' }, 400);
+
+          let sisaInfo = null;
+          if (potongSisa) {
+            const ded = await deductFromSisaPool(env, jumlah);
+            if (!ded.ok) return json({ ok: false, error: ded.error }, ded.status || 409);
+            sisaInfo = ded;
+          }
 
           const maxRow = await env.DB.prepare(`SELECT COALESCE(MAX(urutan), 0) AS mx FROM items WHERE plotting_id = ?`).bind(plotId).first();
           await env.DB.prepare(
-            `INSERT INTO items (plotting_id, urutan, jenis, nama, area, no_wa, jumlah, status, locked, catatan)
-             VALUES (?, ?, ?, ?, ?, ?, ?, 'belum', 0, ?)`
-          ).bind(plotId, Number(maxRow?.mx || 0) + 1, jenis, nama, area, no_wa, jumlah, catatan).run();
+            `INSERT INTO items (plotting_id, urutan, jenis, nama, area, no_wa, jumlah, status, locked, catatan, dari_sisa)
+             VALUES (?, ?, ?, ?, ?, ?, ?, 'belum', 0, ?, ?)`
+          ).bind(plotId, Number(maxRow?.mx || 0) + 1, jenis, nama, area, no_wa, jumlah, catatan, potongSisa ? 1 : 0).run();
 
           await env.DB.prepare(
             `UPDATE plottings SET status = 'belum_tuntas', waktu_selesai = '' WHERE id = ? AND status = 'selesai'`
           ).bind(plotId).run();
 
-          return json({ ok: true });
+          return json({
+            ok: true,
+            deducted: Boolean(sisaInfo),
+            sisa_before: sisaInfo?.sisa_before ?? null,
+            sisa_after: sisaInfo?.sisa_after ?? null,
+            pool_name: sisaInfo?.pool_name ?? null
+          });
         }
 
         if (req.method === 'POST' && path === '/api/admin/edit-item') {
@@ -650,24 +796,44 @@ export default {
           const nama = String(b.nama || '').trim();
           const area = String(b.area || '').trim();
           const no_wa = String(b.no_wa || '').trim();
-          const jumlah = Math.max(1, Number(b.jumlah || 1));
+          const jumlah = Math.max(1, Math.floor(Number(b.jumlah || 1)));
           const catatan = String(b.catatan || '').trim();
           if (!id || !nama) return json({ ok: false, error: 'Nama tujuan wajib diisi.' }, 400);
+
+          const oldItem = await env.DB.prepare(`SELECT jumlah, dari_sisa FROM items WHERE id = ?`).bind(id).first();
           await env.DB.prepare(
             `UPDATE items SET jenis = ?, nama = ?, area = ?, no_wa = ?, jumlah = ?, catatan = ? WHERE id = ?`
           ).bind(jenis, nama, area, no_wa, jumlah, catatan, id).run();
-          return json({ ok: true });
+
+          let sisaDiffNote = '';
+          if (oldItem && Number(oldItem.jumlah) !== jumlah) {
+            const diff = jumlah - Number(oldItem.jumlah);
+            const sign = diff > 0 ? `+${diff}` : `${diff}`;
+            sisaDiffNote = `Jumlah berubah ${sign} pcs — cek sisa Pre-Order jika total harus tetap 1.500.`;
+          }
+
+          return json({ ok: true, sisa_diff_note: sisaDiffNote });
         }
 
+        // Hapus tujuan + opsional kembalikan ke sisa Pre-Order
         if (req.method === 'POST' && path === '/api/admin/delete-item') {
           const b = await req.json();
           const id = Number(b.id);
-          const item = await env.DB.prepare(`SELECT plotting_id FROM items WHERE id = ?`).bind(id).first();
+          const kembalikanSisa = Boolean(b.kembalikan_sisa);
+          const item = await env.DB.prepare(`SELECT plotting_id, jumlah, status, dari_sisa FROM items WHERE id = ?`).bind(id).first();
+          if (!item) return json({ ok: false, error: 'Tujuan tidak ditemukan.' }, 404);
+
           await env.DB.prepare(`DELETE FROM items WHERE id = ?`).bind(id).run();
+
+          let restoreInfo = { restored: false, restored_qty: 0, sisa_after: null };
+          if (kembalikanSisa && Number(item.jumlah || 0) > 0) {
+            restoreInfo = await restoreToSisaPool(env, Math.floor(Number(item.jumlah)));
+          }
+
           if (item?.plotting_id) {
             await tryAutoFinishPlot(env, item.plotting_id);
           }
-          return json({ ok: true });
+          return json({ ok: true, ...restoreInfo });
         }
 
         if (req.method === 'POST' && path === '/api/admin/unlock-item') {
@@ -726,8 +892,8 @@ export default {
           const splitName = note ? `${item.nama} — ${note}` : `${item.nama} (Diambil)`;
 
           await env.DB.prepare(
-            `INSERT INTO items (plotting_id, urutan, jenis, nama, area, no_wa, jumlah, status, locked, catatan, petugas_nama, kendaraan_nama, waktu_update)
-             VALUES (?, ?, ?, ?, ?, ?, ?, 'terkirim', 1, ?, 'Diambil Sendiri (Koor)', '-', ?)`
+            `INSERT INTO items (plotting_id, urutan, jenis, nama, area, no_wa, jumlah, status, locked, catatan, petugas_nama, kendaraan_nama, waktu_update, dari_sisa)
+             VALUES (?, ?, ?, ?, ?, ?, ?, 'terkirim', 1, ?, 'Diambil Sendiri (Koor)', '-', ?, ?)`
           ).bind(
             item.plotting_id,
             Number(maxRow?.mx || 0) + 1,
@@ -737,15 +903,18 @@ export default {
             item.no_wa || '',
             reqQty,
             note,
-            ts
+            ts,
+            Number(item.dari_sisa || 0)
           ).run();
 
           return json({ ok: true, split: true, taken: reqQty, remaining, waktu_update: ts, auto_finished: false });
         }
 
+        // ACC pengajuan pengantar (opsional potong atomik dari sisa Pre-Order)
         if (req.method === 'POST' && path === '/api/admin/approve-request') {
           const b = await req.json();
           const reqId = Number(b.id);
+          const potongSisa = Boolean(b.potong_sisa);
           const rRow = await env.DB.prepare(`SELECT * FROM item_requests WHERE id = ?`).bind(reqId).first();
           if (!rRow || rRow.status !== 'pending') {
             return json({ ok: false, error: 'Pengajuan tidak ditemukan atau sudah diproses.' }, 404);
@@ -755,28 +924,41 @@ export default {
           const nama = String(b.nama || rRow.nama).trim();
           const area = String(b.area ?? rRow.area).trim();
           const no_wa = String(b.no_wa ?? rRow.no_wa).trim();
-          const jumlah = Math.max(1, Number(b.jumlah || rRow.jumlah || 1));
+          const jumlah = Math.max(1, Math.floor(Number(b.jumlah || rRow.jumlah || 1)));
           const catatan = String(b.catatan ?? rRow.catatan).trim();
+
+          let sisaInfo = null;
+          if (potongSisa) {
+            const ded = await deductFromSisaPool(env, jumlah);
+            if (!ded.ok) return json({ ok: false, error: ded.error }, ded.status || 409);
+            sisaInfo = ded;
+          }
 
           const maxRow = await env.DB.prepare(
             `SELECT COALESCE(MAX(urutan), 0) AS mx FROM items WHERE plotting_id = ?`
           ).bind(rRow.plotting_id).first();
 
           const ts = nowWIB();
-          await env.DB.prepare(
-            `INSERT INTO items (plotting_id, urutan, jenis, nama, area, no_wa, jumlah, status, locked, catatan)
-             VALUES (?, ?, ?, ?, ?, ?, ?, 'belum', 0, ?)`
-          ).bind(rRow.plotting_id, Number(maxRow?.mx || 0) + 1, jenis, nama, area, no_wa, jumlah, catatan).run();
+          await env.DB.batch([
+            env.DB.prepare(
+              `INSERT INTO items (plotting_id, urutan, jenis, nama, area, no_wa, jumlah, status, locked, catatan, dari_sisa)
+               VALUES (?, ?, ?, ?, ?, ?, ?, 'belum', 0, ?, ?)`
+            ).bind(rRow.plotting_id, Number(maxRow?.mx || 0) + 1, jenis, nama, area, no_wa, jumlah, catatan, potongSisa ? 1 : 0),
+            env.DB.prepare(
+              `UPDATE item_requests SET status = 'approved', resolved_at = ? WHERE id = ?`
+            ).bind(ts, reqId),
+            env.DB.prepare(
+              `UPDATE plottings SET status = 'belum_tuntas', waktu_selesai = '' WHERE id = ? AND status = 'selesai'`
+            ).bind(rRow.plotting_id)
+          ]);
 
-          await env.DB.prepare(
-            `UPDATE item_requests SET status = 'approved', resolved_at = ? WHERE id = ?`
-          ).bind(ts, reqId).run();
-
-          await env.DB.prepare(
-            `UPDATE plottings SET status = 'belum_tuntas', waktu_selesai = '' WHERE id = ? AND status = 'selesai'`
-          ).bind(rRow.plotting_id).run();
-
-          return json({ ok: true });
+          return json({
+            ok: true,
+            deducted: Boolean(sisaInfo),
+            sisa_before: sisaInfo?.sisa_before ?? null,
+            sisa_after: sisaInfo?.sisa_after ?? null,
+            pool_name: sisaInfo?.pool_name ?? null
+          });
         }
 
         if (req.method === 'POST' && path === '/api/admin/reject-request') {
@@ -874,8 +1056,8 @@ export default {
             const nextUrutan = (seqMap[plotId] || 0) + 1;
             seqMap[plotId] = nextUrutan;
             return env.DB.prepare(
-              `INSERT INTO items (plotting_id, urutan, jenis, nama, area, no_wa, jumlah, status, locked)
-               VALUES (?, ?, ?, ?, ?, ?, ?, 'belum', 0)`
+              `INSERT INTO items (plotting_id, urutan, jenis, nama, area, no_wa, jumlah, status, locked, dari_sisa)
+               VALUES (?, ?, ?, ?, ?, ?, ?, 'belum', 0, 0)`
             ).bind(plotId, nextUrutan, row.jenis, row.nama, row.area, row.no_wa, row.jumlah);
           });
 
