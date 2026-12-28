@@ -153,7 +153,7 @@
       <div class="card">
         <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; margin-bottom:8px;">
           <h2 style="margin:0;">Pilih Plotingan Aktif</h2>
-          <span class="sync-dot" id="syncStatus">Auto-sinkron aktif</span>
+          <span class="sync-dot" id="syncStatus">Auto-sinkron 30 dtk</span>
         </div>
         <div id="plotChips" class="chips"></div>
         <div id="ruteSummary"></div>
@@ -454,7 +454,6 @@ function renderRute() {
     banner.classList.add('hidden');
   }
 
-  // Filter & Search khusus Rute
   const rq = norm($('ruteSearch').value);
   const its = itsAll.filter(i => {
     if (ruteFilter !== 'all' && i.status !== ruteFilter) return false;
@@ -715,7 +714,7 @@ function startPolling() {
     const modalOpen = !$('reqModal').classList.contains('hidden') || !$('thanksModal').classList.contains('hidden');
     const typing = ['INPUT', 'TEXTAREA', 'SELECT'].includes(document.activeElement?.tagName);
     if (!modalOpen && !typing) loadState(true);
-  }, 15000);
+  }, 30000);
 }
 
 renderSessionHeader();
