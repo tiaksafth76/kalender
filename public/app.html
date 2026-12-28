@@ -213,6 +213,25 @@
     </section>
   </div>
 
+  <!-- MODAL KIRIM SEBAGIAN / TERKIRIM -->
+  <div id="deliverModal" class="modal-bg hidden">
+    <div class="card" style="width:100%;max-width:420px;margin:0;">
+      <h2>Catat Kalender Terkirim</h2>
+      <div class="meta" id="dlInfo" style="margin-bottom:8px;"></div>
+      <input type="hidden" id="dlId" />
+      <input type="hidden" id="dlRem" />
+      <label>Jumlah Terkirim Sekarang</label>
+      <input id="dlQty" type="number" min="1" value="1" />
+      <div class="meta" id="dlHint" style="margin-top:4px;"></div>
+      <label>Catatan / Keterangan (Opsional)</label>
+      <input id="dlNote" placeholder="Contoh: Santri Putra Kamar A" />
+      <div class="actions">
+        <button id="btnDlSave" class="btn btn-ok btn-sm" type="button">Simpan Terkirim</button>
+        <button id="btnDlCancel" class="btn btn-ghost btn-sm" type="button">Batal</button>
+      </div>
+    </div>
+  </div>
+
   <!-- MODAL AJUKAN TUJUAN -->
   <div id="reqModal" class="modal-bg hidden">
     <div class="card" style="width:100%;max-width:440px;margin:0;">
@@ -502,35 +521,70 @@ function renderRute() {
   }).join('');
 
   wrap.querySelectorAll('[data-upd]').forEach(b => {
-    b.onclick = () => updateItem(plot, Number(b.dataset.upd), b.dataset.st, cTunda + cBelum);
+    b.onclick = () => onClickUpdateItem(Number(b.dataset.upd), b.dataset.st, cTunda + cBelum);
   });
 }
 
-async function updateItem(plot, itemId, status, remainingCount) {
-  let catatan = '';
+function onClickUpdateItem(itemId, status, remainingCount) {
+  const item = state.items.find(x => x.id === itemId);
+  if (!item) return;
+
+  if (status === 'tunda') {
+    updateItem(itemId, 'tunda', '', null, remainingCount);
+    return;
+  }
+
+  const maxQty = Math.max(1, Number(item.jumlah || 1));
+  if (maxQty > 1) {
+    $('dlId').value = item.id;
+    $('dlRem').value = String(remainingCount);
+    $('dlInfo').innerHTML = `Tujuan: <b>${esc(item.nama)}</b> (tersedia <b>${maxQty} kalender</b>)`;
+    $('dlQty').max = String(maxQty);
+    $('dlQty').value = String(maxQty);
+    $('dlHint').textContent = `Isi sebagian (misal 30) jika baru dikirim bertahap. Sisa otomatis tetap berstatus Belum.`;
+    $('dlNote').value = '';
+    $('deliverModal').classList.remove('hidden');
+    return;
+  }
+
+  updateItem(itemId, 'terkirim', '', 1, remainingCount);
+}
+
+async function updateItem(itemId, status, catatanInput, qty, remainingCount) {
+  let catatan = catatanInput || '';
   if (status === 'tunda') {
     const c = prompt('Catatan tunda (opsional):', 'Rumah kosong / ditunda');
     if (c === null) return;
     catatan = c;
   } else if (status === 'terkirim' && remainingCount === 1) {
-    const ok = confirm('Ini tujuan terakhir di plotingan ini. Tandai Terkirim & otomatis selesaikan perjalanan?');
-    if (!ok) return;
+    const item = state.items.find(x => x.id === itemId);
+    const maxQty = Math.max(1, Number(item?.jumlah || 1));
+    if (!qty || qty >= maxQty) {
+      const ok = confirm('Ini tujuan terakhir di plotingan ini. Tandai Terkirim & otomatis selesaikan perjalanan?');
+      if (!ok) return;
+    }
   }
 
   try {
-    const res = await api('/api/update-item', 'POST', {
+    const payload = {
       id: itemId,
       status,
       catatan,
       device_token: getDeviceToken(),
       actor_names: session.actors || []
-    });
+    };
+    if (qty !== null && qty !== undefined) payload.qty = qty;
+
+    const res = await api('/api/update-item', 'POST', payload);
+    $('deliverModal').classList.add('hidden');
 
     if (res.auto_finished) {
       showThanksModal(res.team || session.actors || [], '');
       return;
     }
-    if (res.waiting_acc_count > 0) {
+    if (res.split) {
+      toast(`Terkirim ${res.taken} kalender. Sisa baris asli: ${res.remaining} kalender.`);
+    } else if (res.waiting_acc_count > 0) {
       toast(`Semua tujuan lama Terkirim! Auto-akhiri ditahan sementara menunggu ACC Koordinator (${res.waiting_acc_count} tujuan tambahan).`, 'warn');
     } else {
       toast(status === 'terkirim' ? 'Ditandai Terkirim.' : 'Ditandai Tunda.');
@@ -679,6 +733,15 @@ document.querySelectorAll('[data-df]').forEach(b => {
   };
 });
 
+$('btnDlCancel').onclick = () => $('deliverModal').classList.add('hidden');
+$('btnDlSave').onclick = () => {
+  const id = Number($('dlId').value);
+  const rem = Number($('dlRem').value);
+  const qty = Number($('dlQty').value);
+  const note = $('dlNote').value.trim();
+  updateItem(id, 'terkirim', note, qty, rem);
+};
+
 $('rqNama').oninput = checkReqDup;
 $('btnRqCancel').onclick = () => $('reqModal').classList.add('hidden');
 $('btnRqSend').onclick = async () => {
@@ -711,7 +774,7 @@ function startPolling() {
   clearInterval(pollTimer);
   pollTimer = setInterval(() => {
     if (document.hidden) return;
-    const modalOpen = !$('reqModal').classList.contains('hidden') || !$('thanksModal').classList.contains('hidden');
+    const modalOpen = !$('reqModal').classList.contains('hidden') || !$('thanksModal').classList.contains('hidden') || !$('deliverModal').classList.contains('hidden');
     const typing = ['INPUT', 'TEXTAREA', 'SELECT'].includes(document.activeElement?.tagName);
     if (!modalOpen && !typing) loadState(true);
   }, 30000);
