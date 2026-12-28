@@ -231,7 +231,7 @@
           <div class="tabs" style="margin-top:12px;">
             <button class="tab active" data-ktab="req">Antrean ACC <span id="badgeReqCount"></span></button>
             <button class="tab" data-ktab="items">Tujuan & Diambil</button>
-            <button class="tab" data-ktab="santri">Data Santri</button>
+            <button class="tab" data-ktab="santri">Data Loket</button>
             <button class="tab" data-ktab="logs">Riwayat Loket</button>
             <button class="tab" data-ktab="plots">Plotingan</button>
             <button class="tab" data-ktab="couriers">Pengantar</button>
@@ -316,6 +316,8 @@
                 <button class="tab active" type="button" data-scat="santri_putra">Santri Putra</button>
                 <button class="tab" type="button" data-scat="santri_putri">Santri Putri</button>
                 <button class="tab" type="button" data-scat="smp">SMP</button>
+                <button class="tab" type="button" data-scat="po">PO</button>
+                <button class="tab" type="button" data-scat="sisa_bebas">Sisa Bebas</button>
               </div>
               <div style="display:flex; gap:6px; flex-wrap:wrap;">
                 <button id="btnSExportCsv" class="btn btn-ghost btn-sm" type="button">Export CSV</button>
@@ -323,7 +325,7 @@
               </div>
             </div>
             <div id="santriKpi" class="skpi-grid">
-              <div class="skpi"><div class="skpi-num" id="sKpiOrang">0</div><div class="skpi-lbl">Santri</div></div>
+              <div class="skpi"><div class="skpi-num" id="sKpiOrang">0</div><div class="skpi-lbl" id="sKpiOrangLbl">Santri</div></div>
               <div class="skpi"><div class="skpi-num" id="sKpiPcs">0</div><div class="skpi-lbl">Total pcs</div></div>
               <div class="skpi"><div class="skpi-num" style="color:var(--ok);" id="sKpiDone">0</div><div class="skpi-lbl">Diambil</div></div>
               <div class="skpi"><div class="skpi-num" style="color:var(--warn);" id="sKpiUnpaid">0</div><div class="skpi-lbl">Belum Lunas</div></div>
@@ -344,11 +346,11 @@
 
             <h3 style="margin-top:18px;">Tambah 1 Santri Manual</h3>
             <div class="grid2">
-              <div><label>Nama Santri</label><input id="sAddNama" placeholder="Nama lengkap santri" /></div>
-              <div><label>Kamar</label><input id="sAddKamar" placeholder="Contoh: Al-Falah 2" /></div>
+              <div><label id="sAddNamaLbl">Nama Santri</label><input id="sAddNama" placeholder="Nama lengkap santri" /></div>
+              <div><label id="sAddKamarLbl">Kamar</label><input id="sAddKamar" placeholder="Contoh: Al-Falah 2" /></div>
             </div>
             <div class="grid2">
-              <div><label>Jumlah (default 3)</label><input id="sAddJml" type="number" min="1" value="3" /></div>
+              <div><label id="sAddJmlLbl">Jumlah (default 3)</label><input id="sAddJml" type="number" min="1" value="3" /></div>
               <div>
                 <label>Status Bayar</label>
                 <select id="sAddPay">
@@ -646,9 +648,9 @@ const norm = s => String(s || '').trim().toLowerCase();
 
 const urlParams = new URLSearchParams(location.search);
 const isSwitchMode = urlParams.get('ganti') === '1';
-const forceKoorMode = urlParams.get('koor') === '1';
+  const forceKoorMode = urlParams.get('koor') === '1';
 
-  function extractPjNames(plot) {
+function extractPjNames(plot) {
   if (plot && String(plot.pj_rekomendasi || '').trim()) {
     return String(plot.pj_rekomendasi).split(/[,;&/]+|\bdan\b/i).map(norm).filter(Boolean);
   }
@@ -1297,8 +1299,8 @@ async function deletePlot(id) {
     await loadState();
   } catch (e) { toast(e.message, 'err'); }
 }
-
-  async function toggleMulti(id, val) {
+  
+async function toggleMulti(id, val) {
   try {
     await api('/api/admin/toggle-multi', 'POST', { id, allow_multi: val === 1 }, true);
     toast('Status ACC Multi-Rute diperbarui.');
@@ -1566,8 +1568,9 @@ $('btnPkSave').onclick = async () => {
 // ===== DATA SANTRI DI PANEL KOORDINATOR (SINKRON /api/pickups) =====
 let santriCat = 'santri_putra';
 const santriCache = {};
-const SANTRI_LABEL_MAP = { santri_putra: 'Santri Putra', santri_putri: 'Santri Putri', smp: 'SMP' };
+const SANTRI_LABEL_MAP = { santri_putra: 'Santri Putra', santri_putri: 'Santri Putri', smp: 'SMP', po: 'Pre-Order (PO)', sisa_bebas: 'Sisa Bebas' };
 const santriLabel = (cat) => SANTRI_LABEL_MAP[cat] || cat;
+const isSantriCatKoor = (cat) => cat === 'santri_putra' || cat === 'santri_putri' || cat === 'smp';
 
 async function loketApi(url, method = 'GET', body = null) {
   const headers = { 'Content-Type': 'application/json' };
@@ -1600,13 +1603,21 @@ async function loadSantri(cat = santriCat, force = false) {
 
 function renderSantri() {
   const label = santriLabel(santriCat);
+  const isS = isSantriCatKoor(santriCat);
+  const defQty = isS ? 3 : 1;
   $('sClearLabel').textContent = label;
+  $('sKpiOrangLbl').textContent = isS ? 'Santri' : 'Data';
+  $('sAddNamaLbl').textContent = isS ? 'Nama Santri' : 'Nama Pembeli / Pemesan';
+  $('sAddNama').placeholder = isS ? 'Nama lengkap santri' : 'Nama pembeli / pemesan';
+  $('sAddKamarLbl').textContent = isS ? 'Kamar' : 'Keterangan / Kelompok';
+  $('sAddKamar').placeholder = isS ? 'Contoh: Al-Falah 2' : 'Contoh: Umum / Lembaga';
+  $('sAddJmlLbl').textContent = `Jumlah (default ${defQty})`;
   document.querySelectorAll('[data-scat]').forEach(b => b.classList.toggle('active', b.dataset.scat === santriCat));
 
   const items = santriCache[santriCat] || [];
   let totalPcs = 0, donePcs = 0, unpaidCnt = 0;
   for (const it of items) {
-    const j = Math.max(1, Number(it.jumlah) || 3);
+    const j = Math.max(1, Number(it.jumlah) || defQty);
     totalPcs += j;
     donePcs += Math.min(j, Math.max(0, Number(it.qty_diambil) || (it.status === 'diambil' ? j : 0)));
     if (it.payment_status === 'belum_lunas') unpaidCnt++;
@@ -1638,19 +1649,28 @@ function renderSantri() {
 
   const maxShow = 200;
   let htmlRows = rows.slice(0, maxShow).map(it => {
+    const jml = Math.max(1, Number(it.jumlah) || defQty);
+    const qd = Math.min(jml, Math.max(0, Number(it.qty_diambil) || (it.status === 'diambil' ? jml : 0)));
     const isDone = it.status === 'diambil';
+    const isPartial = it.status === 'sebagian';
     const isUnpaid = it.payment_status === 'belum_lunas';
+    const stBadge = isDone
+      ? '<span class="badge b-selesai" style="margin-top:3px;">Diambil</span>'
+      : (isPartial
+        ? `<span class="badge b-warn" style="margin-top:3px;">Sebagian (${qd}/${jml})</span>`
+        : '<span class="badge b-tersedia" style="margin-top:3px;">Belum</span>');
     return `
       <tr>
         <td><b>${esc(it.nama)}</b><div class="muted">${esc(it.kelompok || '-')}</div>${it.catatan ? `<div class="muted">${esc(it.catatan)}</div>` : ''}</td>
-        <td><b>${Number(it.jumlah || 3)}</b></td>
+        <td><b>${jml}</b></td>
         <td>
           <span class="badge ${isUnpaid ? 'b-warn' : 'b-selesai'}">${isUnpaid ? 'Belum Lunas' : 'Lunas'}</span><br/>
-          <span class="badge ${isDone ? 'b-selesai' : 'b-tersedia'}" style="margin-top:3px;">${isDone ? 'Diambil' : 'Belum'}</span>
+          ${stBadge}
         </td>
         <td>
           <div class="row-actions">
-            <button class="btn ${isDone ? 'btn-ghost' : 'btn-ok'} btn-sm" type="button" data-smark="${it.id}" data-sact="${isDone ? 'batal' : 'ambil'}">${isDone ? 'Batal' : 'Ceklis'}</button>
+            ${!isDone ? `<button class="btn btn-ok btn-sm" type="button" data-smark="${it.id}" data-sact="ambil">Ceklis</button>` : ''}
+            ${(isDone || isPartial) ? `<button class="btn btn-ghost btn-sm" type="button" data-smark="${it.id}" data-sact="batal">Batal</button>` : ''}
             <button class="btn btn-ghost btn-sm" type="button" data-sedit="${it.id}">Edit</button>
             <button class="btn btn-danger btn-sm" type="button" data-sdel="${it.id}">Hapus</button>
           </div>
@@ -1706,7 +1726,7 @@ function openEditSantri(id) {
   $('esId').value = it.id;
   $('esNama').value = it.nama || '';
   $('esKamar').value = it.kelompok || '';
-  $('esJumlah').value = String(it.jumlah || 3);
+  $('esJumlah').value = String(it.jumlah || (isSantriCatKoor(santriCat) ? 3 : 1));
   $('esPay').value = it.payment_status === 'lunas' ? 'lunas' : 'belum_lunas';
   $('esCatatan').value = it.catatan || '';
   $('editSantriModal').classList.remove('hidden');
@@ -1728,6 +1748,7 @@ async function deleteSantri(id) {
 document.querySelectorAll('[data-scat]').forEach(btn => {
   btn.onclick = () => {
     santriCat = btn.dataset.scat;
+    $('sAddJml').value = isSantriCatKoor(santriCat) ? '3' : '1';
     loadSantri(santriCat, false);
   };
 });
@@ -1788,11 +1809,11 @@ $('btnSAdd').onclick = async () => {
       kategori: santriCat,
       nama,
       kelompok: $('sAddKamar').value.trim(),
-      jumlah: Number($('sAddJml').value || 3),
+      jumlah: Number($('sAddJml').value || (isSantriCatKoor(santriCat) ? 3 : 1)),
       payment_status: $('sAddPay').value,
       catatan: $('sAddCatatan').value.trim()
     });
-    $('sAddNama').value = ''; $('sAddKamar').value = ''; $('sAddJml').value = '3'; $('sAddPay').value = 'belum_lunas'; $('sAddCatatan').value = '';
+    $('sAddNama').value = ''; $('sAddKamar').value = ''; $('sAddJml').value = isSantriCatKoor(santriCat) ? '3' : '1'; $('sAddPay').value = 'belum_lunas'; $('sAddCatatan').value = '';
     toast('Santri berhasil ditambahkan.');
     await loadSantri(santriCat, true);
     await loadState();
@@ -1806,7 +1827,7 @@ $('btnEsSave').onclick = async () => {
       id: Number($('esId').value),
       nama: $('esNama').value.trim(),
       kelompok: $('esKamar').value.trim(),
-      jumlah: Math.max(1, Number($('esJumlah').value || 3)),
+      jumlah: Math.max(1, Number($('esJumlah').value || (isSantriCatKoor(santriCat) ? 3 : 1))),
       payment_status: $('esPay').value,
       catatan: $('esCatatan').value.trim()
     });
