@@ -232,6 +232,7 @@
             <button class="tab active" data-ktab="req">Antrean ACC <span id="badgeReqCount"></span></button>
             <button class="tab" data-ktab="items">Tujuan & Diambil</button>
             <button class="tab" data-ktab="santri">Data Santri</button>
+            <button class="tab" data-ktab="logs">Riwayat Loket</button>
             <button class="tab" data-ktab="plots">Plotingan</button>
             <button class="tab" data-ktab="couriers">Pengantar</button>
             <button class="tab" data-ktab="csv">Import & Reset</button>
@@ -386,6 +387,73 @@
               <div style="font-weight:800;color:#991b1b;font-size:13px;">Reset Data Tab Santri Ini</div>
               <div class="muted" style="color:#7f1d1d;margin:3px 0 8px;">Menghapus seluruh santri pada tab aktif (<b id="sClearLabel">Santri Putra</b>) tanpa menyentuh data plotingan atau tujuan luar.</div>
               <button id="btnSClear" class="btn btn-danger btn-sm" type="button">Hapus Semua Data Tab Ini</button>
+            </div>
+          </div>
+
+          <!-- TAB: RIWAYAT LOKET -->
+          <div id="ktab-logs" class="hidden">
+            <div class="card">
+              <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; flex-wrap:wrap; margin-bottom:8px;">
+                <h2 style="margin:0;">Riwayat Loket Pengambilan</h2>
+                <div class="row-actions" style="margin:0;">
+                  <button class="btn btn-ghost btn-sm" id="btnKLogsExport" type="button">Export CSV</button>
+                  <button class="btn btn-ghost btn-sm" id="btnKLogsRefresh" type="button">Refresh</button>
+                </div>
+              </div>
+              <div class="grid2">
+                <div>
+                  <label style="margin-top:0;">Tanggal</label>
+                  <input id="klTanggal" type="date" />
+                </div>
+                <div>
+                  <label style="margin-top:0;">Petugas / Penjaga</label>
+                  <select id="klPetugas"><option value="">Semua Petugas</option></select>
+                </div>
+              </div>
+              <div class="grid2">
+                <div>
+                  <label>Kategori</label>
+                  <select id="klKategori">
+                    <option value="">Semua Kategori</option>
+                    <option value="santri_putra">Santri Putra</option>
+                    <option value="santri_putri">Santri Putri</option>
+                    <option value="smp">SMP</option>
+                    <option value="po">PO</option>
+                    <option value="sisa_bebas">Sisa Bebas</option>
+                  </select>
+                </div>
+                <div>
+                  <label>Aksi</label>
+                  <select id="klAksi">
+                    <option value="">Semua Aksi</option>
+                    <option value="ambil">Ambil</option>
+                    <option value="sebagian">Sebagian</option>
+                    <option value="batal">Batal</option>
+                    <option value="tambah">Tambah</option>
+                    <option value="edit">Edit</option>
+                    <option value="hapus">Hapus</option>
+                    <option value="hapus_massal">Reset</option>
+                  </select>
+                </div>
+              </div>
+              <label>Cari nama santri / kamar / petugas</label>
+              <input id="klSearch" type="search" placeholder="Cari..." />
+              <div class="table-wrap" style="margin-top:10px;">
+                <table>
+                  <thead>
+                    <tr>
+                      <th>Waktu (WIB)</th>
+                      <th>Petugas</th>
+                      <th>Aksi</th>
+                      <th>Nama / Kamar</th>
+                      <th>Jumlah / Status</th>
+                    </tr>
+                  </thead>
+                  <tbody id="klTableBody">
+                    <tr><td colspan="5" class="muted">Klik tab untuk memuat riwayat...</td></tr>
+                  </tbody>
+                </table>
+              </div>
             </div>
           </div>
 
@@ -1335,10 +1403,11 @@ document.querySelectorAll('[data-ktab]').forEach(btn => {
   btn.onclick = () => {
     activeKTab = btn.dataset.ktab;
     document.querySelectorAll('[data-ktab]').forEach(b => b.classList.toggle('active', b === btn));
-    ['req', 'items', 'santri', 'plots', 'couriers', 'csv', 'tarif'].forEach(k => {
+    ['req', 'items', 'santri', 'logs', 'plots', 'couriers', 'csv', 'tarif'].forEach(k => {
       $('ktab-' + k).classList.toggle('hidden', k !== activeKTab);
     });
     if (activeKTab === 'santri' && adminPin) loadSantri(santriCat, false);
+    if (activeKTab === 'logs' && adminPin) loadKoorLogs();
   };
 });
 
@@ -1739,6 +1808,94 @@ $('btnSClear').onclick = async () => {
     await loadSantri(santriCat, true);
     await loadState();
   } catch (e) { toast(e.message, 'err'); }
+};
+
+// ===== RIWAYAT LOKET DI PANEL KOORDINATOR =====
+let lastKoorLogs = [];
+const KLOG_CAT_MAP = {
+  santri_putra: 'Santri Putra',
+  santri_putri: 'Santri Putri',
+  smp: 'SMP',
+  po: 'PO',
+  sisa_bebas: 'Sisa Bebas'
+};
+const KLOG_AKSI_MAP = {
+  ambil: ['Ambil', 'b-selesai'],
+  sebagian: ['Sebagian', 'b-warn'],
+  batal: ['Batal', 'b-tunda'],
+  tambah: ['Tambah', 'b-tersedia'],
+  edit: ['Edit', 'b-tersedia'],
+  hapus: ['Hapus', 'b-tunda'],
+  hapus_massal: ['Reset', 'b-tunda']
+};
+
+async function loadKoorLogs() {
+  if (!adminPin) return;
+  $('klTableBody').innerHTML = `<tr><td colspan="5" class="muted">Memuat riwayat loket...</td></tr>`;
+  try {
+    const params = new URLSearchParams();
+    params.set('limit', '500');
+    if ($('klTanggal').value) params.set('tanggal', $('klTanggal').value);
+    if ($('klPetugas').value) params.set('petugas', $('klPetugas').value);
+    if ($('klKategori').value) params.set('kategori', $('klKategori').value);
+    if ($('klAksi').value) params.set('aksi', $('klAksi').value);
+    if ($('klSearch').value.trim()) params.set('q', $('klSearch').value.trim());
+
+    const data = await loketApi('/api/pickups/logs?' + params.toString());
+    const pSel = $('klPetugas');
+    const prevP = pSel.value;
+    const plist = Array.isArray(data.petugas_list) ? data.petugas_list : [];
+    pSel.innerHTML = `<option value="">Semua Petugas</option>` + plist.map(p => `<option value="${esc(p)}">${esc(p)}</option>`).join('');
+    if (plist.includes(prevP)) pSel.value = prevP;
+
+    lastKoorLogs = Array.isArray(data.logs) ? data.logs : [];
+    if (!lastKoorLogs.length) {
+      $('klTableBody').innerHTML = `<tr><td colspan="5" class="muted">Belum ada riwayat sesuai filter.</td></tr>`;
+      return;
+    }
+    $('klTableBody').innerHTML = lastKoorLogs.map(l => {
+      const [aksiLbl, aksiCls] = KLOG_AKSI_MAP[l.aksi] || [l.aksi, 'b-tersedia'];
+      const payBadge = l.payment_status === 'belum_lunas'
+        ? ` <span class="badge b-warn">Belum Lunas</span>`
+        : (l.payment_status === 'lunas' ? ` <span class="badge b-selesai">Lunas</span>` : '');
+      return `
+        <tr>
+          <td class="muted">${esc(l.waktu_wib || '-')}</td>
+          <td><b>${esc(l.petugas || '-')}</b><div class="muted">${l.role === 'admin' ? 'Koordinator' : 'Loket'}</div></td>
+          <td><span class="badge ${aksiCls}">${esc(aksiLbl)}</span></td>
+          <td><b>${esc(l.nama || '-')}</b><div class="muted">${esc(KLOG_CAT_MAP[l.kategori] || l.kategori || '-')}${l.kelompok ? ' • ' + esc(l.kelompok) : ''}</div>${l.catatan ? `<div class="muted">${esc(l.catatan)}</div>` : ''}</td>
+          <td><b>${Number(l.qty || 0)} pcs</b>${payBadge}</td>
+        </tr>
+      `;
+    }).join('');
+  } catch (e) {
+    $('klTableBody').innerHTML = `<tr><td colspan="5" class="muted" style="color:var(--bad);">${esc(e.message)}</td></tr>`;
+  }
+}
+
+$('btnKLogsRefresh').onclick = loadKoorLogs;
+$('klTanggal').onchange = loadKoorLogs;
+$('klPetugas').onchange = loadKoorLogs;
+$('klKategori').onchange = loadKoorLogs;
+$('klAksi').onchange = loadKoorLogs;
+$('klSearch').oninput = () => { clearTimeout(window._klT); window._klT = setTimeout(loadKoorLogs, 250); };
+$('btnKLogsExport').onclick = () => {
+  const rows = [['Waktu WIB', 'Petugas', 'Peran', 'Aksi', 'Kategori', 'Nama', 'Kamar/Kelompok', 'Jumlah', 'Status Bayar', 'Catatan']];
+  for (const l of lastKoorLogs) {
+    rows.push([
+      l.waktu_wib || '',
+      l.petugas || '',
+      l.role === 'admin' ? 'Koordinator' : 'Loket',
+      l.aksi || '',
+      KLOG_CAT_MAP[l.kategori] || l.kategori || '',
+      l.nama || '',
+      l.kelompok || '',
+      l.qty || 0,
+      l.payment_status || '',
+      l.catatan || ''
+    ]);
+  }
+  downloadCsv('riwayat-loket-kalender.csv', rows);
 };
 
 loadState().catch(e => toast(e.message, 'err'));
