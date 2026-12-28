@@ -212,6 +212,14 @@
       </div>
 
       <div class="card">
+        <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; margin-bottom:8px;">
+          <h2 style="margin:0;">Rekap Loket Ambil</h2>
+          <a class="meta" href="/ambil.html" style="color:var(--brand);font-weight:700;text-decoration:none;">Buka Loket →</a>
+        </div>
+        <div id="dashLoket" class="grid2"></div>
+      </div>
+
+      <div class="card">
         <h2>Status Plotingan</h2>
         <div id="dashPlots" class="grid2"></div>
       </div>
@@ -590,7 +598,7 @@ function renderRute() {
       <div style="font-weight:800;font-size:13.5px;margin-bottom:8px;color:#92400e;">Permintaan Ambil Tujuan dari Rute Ini (${incoming.length})</div>
       ${incoming.map(t => `
         <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;padding:8px 0;border-top:1px solid #fde68a;">
-          <div>
+        <div>
             <b>${esc(t.nama)}</b> (${t.jumlah} pcs)
             <div class="meta">Diminta oleh: <b>${esc(t.requested_by)}</b> (ke <b>${esc(t.target_plot_name)}</b>)</div>
             ${t.catatan ? `<div class="meta">Catatan: ${esc(t.catatan)}</div>` : ''}
@@ -990,6 +998,35 @@ function renderDashboard() {
   $('kpiBelum').textContent = belum;
   $('kpiPctText').textContent = `Progres keseluruhan: ${pct}%`;
   $('kpiBar').style.width = pct + '%';
+
+  const ps = state.pickup_summary || {};
+  const loketCats = [
+    ['santri_putra', 'Santri Putra'],
+    ['santri_putri', 'Santri Putri'],
+    ['smp', 'SMP'],
+    ['po', 'Pre-Order (PO)'],
+    ['sisa_bebas', 'Sisa Bebas']
+  ];
+  const dashLoketEl = $('dashLoket');
+  if (dashLoketEl) {
+    dashLoketEl.innerHTML = loketCats.map(([key, label]) => {
+      const s = ps[key] || { total_qty: 0, diambil_qty: 0, count: 0, belum_lunas_count: 0 };
+      const tq = Number(s.total_qty || 0);
+      const dq = Number(s.diambil_qty || 0);
+      const bl = Number(s.belum_lunas_count || 0);
+      const lpct = tq > 0 ? Math.round((dq / tq) * 100) : 0;
+      return `
+        <div class="stop" style="margin:0;">
+          <div class="stop-head">
+            <div style="font-weight:800;">${esc(label)}</div>
+            <span class="badge ${tq > 0 && dq >= tq ? 'b-ok' : 'b-tersedia'}">${lpct}%</span>
+          </div>
+          <div class="meta">${dq}/${tq} kalender diambil (${Number(s.count || 0)} data)</div>
+          ${bl > 0 ? `<div class="meta" style="color:var(--warn);font-weight:700;">⚠ ${bl} belum lunas</div>` : ''}
+        </div>
+      `;
+    }).join('');
+  }
 
   $('dashPlots').innerHTML = state.plottings.map(p => {
     const its = state.items.filter(i => i.plotting_id === p.id);
