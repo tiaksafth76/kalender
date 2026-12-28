@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <title>Masuk — Checklist Antar Kalender</title>
+  <title>Rute & Dashboard — Checklist Antar Kalender</title>
   <style>
     :root {
       --bg: #f6f7f9;
@@ -32,124 +32,118 @@
       color: var(--ink);
       line-height: 1.45;
     }
-    .wrap { max-width: 720px; margin: 0 auto; padding: 14px 14px 60px; }
+    .wrap { max-width: 760px; margin: 0 auto; padding: 14px 14px 70px; }
     header {
       display: flex; align-items: center; justify-content: space-between;
-      gap: 10px; padding: 6px 0 14px; flex-wrap: wrap;
+      gap: 10px; padding: 6px 0 12px;
     }
-    .brand-title { font-size: 18px; font-weight: 800; letter-spacing: -0.02em; }
+    .brand-title { font-size: 17px; font-weight: 800; letter-spacing: -0.02em; }
     .brand-sub { font-size: 12px; color: var(--muted); }
     .btn-link {
       background: #fff; border: 1px solid var(--line); color: var(--ink);
-      padding: 8px 12px; border-radius: 10px; font-size: 13px; font-weight: 600;
+      padding: 8px 11px; border-radius: 10px; font-size: 12.5px; font-weight: 700;
       cursor: pointer; text-decoration: none; white-space: nowrap;
     }
-    .btn-link.active { background: var(--ink); color: #fff; border-color: var(--ink); }
+    .nav { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-bottom: 12px; }
+    .nav button {
+      padding: 11px; border-radius: 12px; border: 1px solid var(--line);
+      background: #fff; font-size: 14px; font-weight: 800; cursor: pointer;
+    }
+    .nav button.active { background: var(--brand); color: #fff; border-color: var(--brand); }
     .card {
       background: var(--card); border: 1px solid var(--line);
-      border-radius: var(--radius); padding: 16px; margin-bottom: 14px;
+      border-radius: var(--radius); padding: 15px; margin-bottom: 12px;
       box-shadow: 0 1px 2px rgba(0,0,0,0.03);
     }
-    .danger-zone {
-      margin-top: 18px; padding: 12px; border-radius: 12px;
-      border: 1px solid #fecaca; background: #fef2f2;
-    }
-    .active-banner {
-      background: var(--ok-soft); border: 1px solid #86efac; color: #14532d;
-      border-radius: var(--radius); padding: 12px 14px; margin-bottom: 14px;
-      display: flex; justify-content: space-between; align-items: center; gap: 10px; flex-wrap: wrap;
-    }
-    h2 { margin: 0 0 10px; font-size: 16px; }
-    h3 { margin: 14px 0 8px; font-size: 14px; color: var(--ink); }
-    label { display: block; font-size: 12px; font-weight: 600; color: var(--muted); margin: 10px 0 4px; }
+    .join-card { background: #fffbeb; border-color: #fde68a; }
+    h2 { margin: 0 0 8px; font-size: 16px; }
+    label { display: block; font-size: 12px; font-weight: 600; color: var(--muted); margin: 8px 0 4px; }
     input, select, textarea {
-      width: 100%; padding: 11px 12px; border: 1px solid var(--line);
+      width: 100%; padding: 10px 12px; border: 1px solid var(--line);
       border-radius: 10px; font-size: 14px; background: #fff; color: var(--ink);
     }
-    input:disabled, select:disabled { background: #f3f4f6; color: #6b7280; cursor: not-allowed; }
-    input[type="checkbox"] { width: auto; padding: 0; accent-color: var(--brand); cursor: pointer; }
-    textarea { min-height: 82px; resize: vertical; font-family: inherit; }
-    .check-row {
-      display: flex; align-items: flex-start; gap: 8px; margin-top: 10px;
-      padding: 9px 11px; border-radius: 10px; background: #f0fdfa; border: 1px solid #99f6e4;
-      font-size: 12.5px; color: var(--ink); cursor: pointer;
-    }
-    .check-row.empty { background: var(--warn-soft); border-color: #fde68a; color: #92400e; }
     .grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
     @media (max-width: 520px) { .grid2 { grid-template-columns: 1fr; } }
-    .btn {
-      display: inline-flex; align-items: center; justify-content: center; gap: 6px;
-      padding: 11px 14px; border-radius: 10px; border: 1px solid transparent;
-      font-size: 14px; font-weight: 700; cursor: pointer;
+    .kpi-grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; margin-bottom: 10px; }
+    @media (max-width: 520px) { .kpi-grid { grid-template-columns: repeat(2, 1fr); } }
+    .kpi { border: 1px solid var(--line); border-radius: 12px; padding: 10px; text-align: center; background: #fff; }
+    .kpi-num { font-size: 22px; font-weight: 900; }
+    .kpi-lbl { font-size: 11px; color: var(--muted); font-weight: 700; text-transform: uppercase; }
+    .progress { height: 10px; background: #e5e7eb; border-radius: 999px; overflow: hidden; margin-top: 6px; }
+    .progress > div { height: 100%; background: var(--ok); transition: width .25s ease; }
+    .chips { display: flex; gap: 6px; flex-wrap: wrap; margin-bottom: 10px; }
+    .chip {
+      padding: 7px 11px; border-radius: 999px; border: 1px solid var(--line);
+      background: #fff; font-size: 12px; font-weight: 700; cursor: pointer;
     }
-    .btn-primary { background: var(--brand); color: #fff; }
-    .btn-primary:hover { background: var(--brand-dark); }
-    .btn-ghost { background: #fff; border-color: var(--line); color: var(--ink); }
-    .btn-ok { background: var(--ok); color: #fff; }
-    .btn-warn { background: var(--warn); color: #fff; }
-    .btn-danger { background: var(--bad); color: #fff; }
-    .btn-sm { padding: 7px 10px; font-size: 12px; border-radius: 8px; }
-    .btn:disabled { opacity: 0.45; cursor: not-allowed; }
-    .plot-list { display: grid; gap: 10px; margin-top: 10px; }
-    .plot-item {
-      border: 1px solid var(--line); border-radius: 12px; padding: 12px;
-      display: flex; flex-direction: column; gap: 8px; background: #fff;
-    }
-    .plot-item.recommended { border: 2px solid var(--brand); background: #f0fdfa; }
-    .plot-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 8px; }
-    .plot-name { font-weight: 800; font-size: 15px; }
-    .plot-meta { font-size: 12px; color: var(--muted); }
+    .chip.active { background: var(--ink); color: #fff; border-color: var(--ink); }
+    .chip:disabled { opacity: 0.45; cursor: not-allowed; }
     .sisa-pill {
-      display: inline-block; margin-top: 4px; padding: 3px 9px; border-radius: 8px;
+      display: inline-block; margin-top: 5px; padding: 3px 9px; border-radius: 8px;
       background: #fffbeb; border: 1px solid #fde68a; color: #92400e;
       font-size: 12px; font-weight: 800;
     }
+    .btn {
+      display: inline-flex; align-items: center; justify-content: center; gap: 5px;
+      padding: 10px 12px; border-radius: 10px; border: 1px solid transparent;
+      font-size: 13px; font-weight: 700; cursor: pointer; text-decoration: none;
+    }
+    .btn-primary { background: var(--brand); color: #fff; }
+    .btn-ok { background: var(--ok); color: #fff; }
+    .btn-warn { background: var(--warn); color: #fff; }
+    .btn-danger { background: var(--bad); color: #fff; }
+    .btn-ghost { background: #fff; border-color: var(--line); color: var(--ink); }
+    .btn-sm { padding: 7px 10px; font-size: 12px; border-radius: 8px; }
+    .btn:disabled { opacity: 0.45; cursor: not-allowed; }
+    .stop {
+      border: 1px solid var(--line); border-radius: 12px; padding: 12px;
+      margin-bottom: 10px; background: #fff;
+    }
+    .stop.done { background: #f8fafc; border-color: #d1fae5; }
+    .stop-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 8px; }
+    .stop-name { font-size: 15px; font-weight: 800; }
+    .meta { font-size: 12px; color: var(--muted); }
     .badge {
       display: inline-block; padding: 3px 8px; border-radius: 999px;
       font-size: 11px; font-weight: 700; white-space: nowrap;
     }
-    .b-rek { background: var(--brand); color: #fff; }
-    .b-tersedia { background: var(--brand-soft); color: var(--brand-dark); }
+    .b-rumah { background: #f3f4f6; color: #374151; }
+    .b-lembaga { background: var(--info-soft); color: var(--info); }
+    .b-ok { background: var(--ok-soft); color: var(--ok); }
+    .b-warn { background: var(--warn-soft); color: var(--warn); }
     .b-dalam { background: var(--info-soft); color: var(--info); }
-    .b-tunda { background: var(--warn-soft); color: var(--warn); }
-    .b-selesai { background: var(--ok-soft); color: var(--ok); }
+    .b-tersedia { background: var(--brand-soft); color: var(--brand-dark); }
     .b-pending { background: #f3e8ff; color: #6b21a8; }
-    .b-sisa { background: #fef3c7; color: #92400e; }
-    .b-pindah { background: #e0f2fe; color: #0369a1; }
-    .alert {
-      padding: 10px 12px; border-radius: 10px; font-size: 13px; margin-bottom: 12px;
-    }
+    .b-rek { background: var(--brand); color: #fff; }
+    .b-lintas { background: #e0f2fe; color: #0369a1; }
+    .actions { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 10px; }
+    .alert { padding: 10px 12px; border-radius: 10px; font-size: 13px; margin-bottom: 10px; }
     .alert-err { background: var(--bad-soft); color: var(--bad); }
     .alert-ok { background: var(--ok-soft); color: var(--ok); }
-    .tabs { display: flex; gap: 6px; flex-wrap: wrap; margin-bottom: 12px; }
-    .tab {
-      padding: 7px 11px; border-radius: 999px; border: 1px solid var(--line);
-      background: #fff; font-size: 12px; font-weight: 700; cursor: pointer;
-    }
-    .tab.active { background: var(--brand); color: #fff; border-color: var(--brand); }
+    .alert-warn { background: var(--warn-soft); color: var(--warn); }
+    .dup-warn { font-size: 12px; color: var(--warn); background: var(--warn-soft); padding: 7px 10px; border-radius: 8px; margin-top: 6px; }
     .table-wrap { overflow-x: auto; }
     table { width: 100%; border-collapse: collapse; font-size: 12.5px; }
     th, td { text-align: left; padding: 8px 6px; border-bottom: 1px solid var(--line); vertical-align: top; }
     th { font-size: 11px; text-transform: uppercase; color: var(--muted); }
-    .row-actions { display: flex; gap: 6px; flex-wrap: wrap; }
     .hidden { display: none !important; }
-    .muted { color: var(--muted); font-size: 12px; }
-    .bar-top { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; margin-top: 12px; }
-    .dup-warn { font-size: 12px; color: var(--warn); background: var(--warn-soft); padding: 7px 10px; border-radius: 8px; margin-top: 6px; }
-    .koor-corner-btn {
-      position: fixed; right: 12px; bottom: 12px; z-index: 40;
-      background: rgba(255,255,255,0.92); border: 1px solid var(--line);
-      color: var(--muted); padding: 6px 10px; border-radius: 999px;
-      font-size: 11.5px; font-weight: 700; cursor: pointer;
-      box-shadow: 0 2px 6px rgba(0,0,0,0.06); backdrop-filter: blur(4px);
+    .modal-bg {
+      position: fixed; inset: 0; background: rgba(0,0,0,0.45);
+      display: flex; align-items: center; justify-content: center; padding: 16px; z-index: 99;
     }
-    .koor-corner-btn:hover { color: var(--ink); border-color: #cbd5e1; }
-    .skpi-grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; margin: 10px 0; }
-    @media (max-width: 520px) { .skpi-grid { grid-template-columns: repeat(2, 1fr); } }
-    .skpi { border: 1px solid var(--line); border-radius: 10px; padding: 8px; text-align: center; background: #fff; }
-    .skpi-num { font-size: 17px; font-weight: 900; }
-    .skpi-lbl { font-size: 10.5px; color: var(--muted); font-weight: 700; text-transform: uppercase; }
-    .b-warn { background: var(--warn-soft); color: var(--warn); }
+    .sync-dot { font-size: 11px; color: var(--muted); white-space: nowrap; }
+    .transfer-list { max-height: 240px; overflow-y: auto; border: 1px solid var(--line); border-radius: 10px; margin-top: 6px; }
+    .transfer-row {
+      display: flex; justify-content: space-between; align-items: center; gap: 8px;
+      padding: 9px 10px; border-bottom: 1px solid var(--line); font-size: 12.5px;
+    }
+    .transfer-row:last-child { border-bottom: none; }
+    .mode-tabs { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; margin: 8px 0 10px; }
+    .mode-tabs button {
+      padding: 8px; border-radius: 10px; border: 1px solid var(--line); background: #fff;
+      font-size: 12.5px; font-weight: 700; cursor: pointer;
+    }
+    .mode-tabs button.active { background: var(--brand); color: #fff; border-color: var(--brand); }
   </style>
 </head>
 <body>
@@ -157,480 +151,173 @@
     <header>
       <div>
         <div class="brand-title">Checklist Antar Kalender</div>
-        <div class="brand-sub">Halaman 1 • Masuk Pengantar</div>
+        <div class="brand-sub" id="sessionLabel">Mode Pantau</div>
       </div>
-      <div style="display:flex; gap:6px; flex-wrap:wrap;">
-        <a class="btn-link" href="/ambil.html">Loket Ambil</a>
-        <button id="btnViewDash" class="btn-link" type="button">Lihat Dashboard</button>
-      </div>
+      <a class="btn-link" id="btnHeaderBack" href="/index.html?ganti=1">Kembali / Masuk</a>
     </header>
 
+    <div class="nav">
+      <button id="navRute" type="button">Rute Saya</button>
+      <button id="navDash" type="button">Dashboard</button>
+    </div>
+
     <div id="toast" class="alert hidden"></div>
-    <div id="activeBanner" class="active-banner hidden"></div>
 
-    <!-- MODE MASUK PENGANTAR -->
-    <div id="secMasuk">
+    <!-- TAB RUTE -->
+    <section id="secRute">
       <div class="card">
-        <h2>Identitas Pengantar</h2>
-        <div class="muted" id="identityHint">Pilih nama pengantar (1–3 orang) — plotingan rekomendasi timmu otomatis naik ke paling atas.</div>
-        <label>Pengantar 1 (Wajib)</label>
-        <select id="selP1"><option value="">-- Pilih Pengantar 1 --</option></select>
-
-        <div class="grid2">
-          <div>
-            <label>Pengantar 2 (Opsional)</label>
-            <select id="selP2"><option value="">-- Tidak ada --</option></select>
-          </div>
-          <div>
-            <label>Pengantar 3 (Opsional)</label>
-            <select id="selP3"><option value="">-- Tidak ada --</option></select>
-          </div>
+        <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; margin-bottom:8px;">
+          <h2 style="margin:0;">Pilih Plotingan Aktif</h2>
+          <span class="sync-dot" id="syncStatus">Sync: memuat...</span>
         </div>
+        <div id="plotChips" class="chips"></div>
+        <div id="ruteSummary"></div>
+      </div>
 
-        <label>Kendaraan</label>
-        <select id="selKendaraan">
-          <option value="Motor">Motor</option>
-          <option value="Mobil">Mobil</option>
-          <option value="Ikut / Bonceng">Ikut / Bonceng (khusus Gabung Rute Aktif)</option>
-        </select>
+      <!-- KARTU PERMINTAAN GABUNG (KHUSUS PEMEGANG RUTE AWAL) -->
+      <div id="joinReqBanner" class="card join-card hidden"></div>
 
-        <div class="bar-top">
-          <button id="btnRefreshMasuk" class="btn btn-ghost btn-sm" type="button">Segarkan Data</button>
-          <span class="muted">Ambil rute baru wajib <b>Motor/Mobil</b>. <b>Ikut/Bonceng</b> dipakai saat <b>Ajukan Gabung</b>.</span>
+      <!-- KARTU PERMINTAAN PINDAH TUJUAN (KHUSUS PEMEGANG RUTE ASAL) -->
+      <div id="incomingTransferBanner" class="card join-card hidden"></div>
+
+      <div id="pendingReqBanner" class="card hidden"></div>
+
+      <div class="card" style="padding:12px 15px;">
+        <div class="chips" id="ruteFilterChips" style="margin-bottom:8px;">
+          <button class="chip active" data-rf="all" type="button">Semua</button>
+          <button class="chip" data-rf="belum" type="button">Belum</button>
+          <button class="chip" data-rf="tunda" type="button">Tunda</button>
+          <button class="chip" data-rf="terkirim" type="button">Terkirim</button>
         </div>
+        <input id="ruteSearch" placeholder="Cari nama tujuan / RT / area..." />
+      </div>
+
+      <div id="stopsWrap"></div>
+    </section>
+
+    <!-- TAB DASHBOARD -->
+    <section id="secDash" class="hidden">
+      <div class="card">
+        <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:8px;">
+          <div class="meta" id="kpiPctText">Progres keseluruhan: 0%</div>
+          <span class="sync-dot" id="dashSyncStatus">Sync: memuat...</span>
+        </div>
+        <div class="kpi-grid">
+          <div class="kpi"><div class="kpi-num" id="kpiTotal">0</div><div class="kpi-lbl">Total</div></div>
+          <div class="kpi"><div class="kpi-num" style="color:var(--ok);" id="kpiDone">0</div><div class="kpi-lbl">Terkirim</div></div>
+          <div class="kpi"><div class="kpi-num" style="color:var(--warn);" id="kpiTunda">0</div><div class="kpi-lbl">Tunda</div></div>
+          <div class="kpi"><div class="kpi-num" style="color:var(--muted);" id="kpiBelum">0</div><div class="kpi-lbl">Belum</div></div>
+        </div>
+        <div class="progress"><div id="kpiBar" style="width:0%;"></div></div>
       </div>
 
       <div class="card">
-        <h2>Pilih Plotingan</h2>
-        <div id="plotList" class="plot-list"><div class="muted">Memuat data plotingan...</div></div>
+        <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; margin-bottom:8px;">
+          <h2 style="margin:0;">Rekap Loket Ambil</h2>
+          <a class="meta" href="/ambil.html" style="color:var(--brand);font-weight:700;text-decoration:none;">Buka Loket →</a>
+        </div>
+        <div id="dashLoket" class="grid2"></div>
       </div>
-    </div>
 
-    <!-- MODE KOORDINATOR -->
-    <div id="secKoor" class="hidden">
-      <div id="koorLogin" class="card">
-        <h2>Akses Koordinator</h2>
-        <div class="muted">Masukkan PIN Koordinator untuk mengelola pengantar, ACC tujuan tambahan, dan pantau rekap.</div>
-        <label>PIN Koordinator</label>
-        <input id="inpPin" type="password" inputmode="numeric" placeholder="Masukkan PIN" />
-        <div class="bar-top">
-          <button id="btnPinOk" class="btn btn-primary" type="button">Masuk Panel Koordinator</button>
-          <button id="btnBackMasuk" class="btn btn-ghost" type="button">Kembali</button>
+      <div class="card">
+        <h2>Status Plotingan</h2>
+        <div id="dashPlots" class="grid2"></div>
+      </div>
+
+      <div class="card">
+        <h2>Pantauan Pengantaran</h2>
+        <div class="chips" id="dashFilterChips">
+          <button class="chip active" data-df="all" type="button">Semua</button>
+          <button class="chip" data-df="terkirim" type="button">Terkirim</button>
+          <button class="chip" data-df="tunda" type="button">Tunda</button>
+          <button class="chip" data-df="belum" type="button">Belum</button>
+        </div>
+        <input id="dashSearch" placeholder="Cari nama tujuan / area..." style="margin-bottom:10px;" />
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr><th>Tujuan</th><th>Plotingan</th><th>Status</th><th>Oleh & Waktu</th></tr>
+            </thead>
+            <tbody id="dashTable"></tbody>
+          </table>
         </div>
       </div>
-
-      <div id="koorPanel" class="hidden">
-        <div class="card">
-          <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; flex-wrap:wrap;">
-            <h2 style="margin:0;">Panel Koordinator</h2>
-            <div style="display:flex; gap:6px;">
-              <button id="btnKoorRefresh" class="btn btn-ghost btn-sm" type="button">Segarkan</button>
-              <button id="btnKoorLogout" class="btn btn-ghost btn-sm" type="button">Keluar Koor</button>
-            </div>
-          </div>
-          <div class="tabs" style="margin-top:12px;">
-            <button class="tab active" data-ktab="req">Antrean ACC <span id="badgeReqCount"></span></button>
-            <button class="tab" data-ktab="items">Tujuan & Diambil</button>
-            <button class="tab" data-ktab="santri">Data Santri</button>
-            <button class="tab" data-ktab="logs">Riwayat Loket</button>
-            <button class="tab" data-ktab="plots">Plotingan</button>
-            <button class="tab" data-ktab="couriers">Pengantar</button>
-            <button class="tab" data-ktab="csv">Import & Reset</button>
-            <button class="tab" data-ktab="tarif">Tarif & Rekap</button>
-          </div>
-
-          <!-- TAB: ANTREAN ACC -->
-          <div id="ktab-req">
-            <div class="muted">Pengajuan pindah tujuan dari plotingan lain atau alamat baru dari pengantar.</div>
-            <div id="reqList" style="margin-top:10px; display:grid; gap:10px;"></div>
-          </div>
-
-          <!-- TAB: TUJUAN & DIAMBIL SENDIRI -->
-          <div id="ktab-items" class="hidden">
-            <h3>Tambah Tujuan Manual (Koordinator)</h3>
-            <div class="grid2">
-              <div>
-                <label>Plotingan</label>
-                <select id="kAddPlot"></select>
-              </div>
-              <div>
-                <label>Jenis</label>
-                <select id="kAddJenis">
-                  <option value="rumah">Rumah</option>
-                  <option value="lembaga">Lembaga</option>
-                </select>
-              </div>
-            </div>
-            <div class="grid2">
-              <div>
-                <label>Nama Tujuan</label>
-                <input id="kAddNama" placeholder="Contoh: Bpk. Ahmad / Mushola Al-Ikhlas" />
-              </div>
-              <div>
-                <label>Area / Patokan</label>
-                <input id="kAddArea" placeholder="Contoh: RT 02 RW 01" />
-              </div>
-            </div>
-            <div id="kDupWarn" class="dup-warn hidden"></div>
-            <div class="grid2">
-              <div>
-                <label>No. WA (Opsional)</label>
-                <input id="kAddWa" placeholder="0812..." />
-              </div>
-              <div>
-                <label>Jumlah Kalender</label>
-                <input id="kAddJml" type="number" min="1" value="1" />
-              </div>
-            </div>
-            <label>Catatan (Opsional)</label>
-            <input id="kAddCatatan" placeholder="Contoh: Titip di pos ronda" />
-
-            <label id="kAddSisaWrap" class="check-row">
-              <input id="kAddPotongSisa" type="checkbox" checked />
-              <span id="kAddSisaText">Ambil dari Sisa Pre-Order</span>
-            </label>
-
-            <div class="bar-top">
-              <button id="btnKAddItem" class="btn btn-primary btn-sm" type="button">+ Tambah Tujuan</button>
-            </div>
-
-            <h3 style="margin-top:20px;">Daftar Tujuan</h3>
-            <div class="grid2">
-              <input id="kSearchItem" placeholder="Cari nama tujuan / area..." />
-              <select id="kFilterPlot"><option value="">Semua Plotingan</option></select>
-            </div>
-            <div class="table-wrap" style="margin-top:10px;">
-              <table>
-                <thead>
-                  <tr><th>Tujuan</th><th>Plotingan</th><th>Status & Pengirim</th><th>Aksi</th></tr>
-                </thead>
-                <tbody id="kItemsBody"></tbody>
-              </table>
-            </div>
-          </div>
-
-          <!-- TAB: DATA SANTRI (SINKRON KE LOKET AMBIL & PLOT PUTIH) -->
-          <div id="ktab-santri" class="hidden">
-            <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; flex-wrap:wrap;">
-              <div class="tabs" style="margin:0;">
-                <button class="tab active" type="button" data-scat="santri_putra">Santri Putra</button>
-                <button class="tab" type="button" data-scat="santri_putri">Santri Putri</button>
-              </div>
-              <button id="btnSRefresh" class="btn btn-ghost btn-sm" type="button">Segarkan Santri</button>
-            </div>
-            <div id="santriKpi" class="skpi-grid">
-              <div class="skpi"><div class="skpi-num" id="sKpiOrang">0</div><div class="skpi-lbl">Santri</div></div>
-              <div class="skpi"><div class="skpi-num" id="sKpiPcs">0</div><div class="skpi-lbl">Total pcs</div></div>
-              <div class="skpi"><div class="skpi-num" style="color:var(--ok);" id="sKpiDone">0</div><div class="skpi-lbl">Diambil</div></div>
-              <div class="skpi"><div class="skpi-num" style="color:var(--warn);" id="sKpiUnpaid">0</div><div class="skpi-lbl">Belum Lunas</div></div>
-            </div>
-
-            <h3>Import CSV / Tempel Daftar Santri</h3>
-            <div class="muted">
-              Format kolom: <b>Nama Santri, Kamar, Jumlah (kosong = 3), Status Bayar (Lunas / Belum Lunas), Catatan</b>.<br/>
-              Otomatis sinkron ke <b>Loket Ambil</b> dan baris <b>Santri</b> di plotingan Putih. Duplikat (nama + kamar) dilewati otomatis.
-            </div>
-            <label>Upload File CSV / TXT (Opsional)</label>
-            <input id="sCsvFile" type="file" accept=".csv,.txt,text/csv,text/plain" />
-            <label>Atau Tempel Langsung dari Excel / Sheets</label>
-            <textarea id="sCsvText" style="min-height:96px;" placeholder="Ahmad Fauzi,Al-Falah 2,3,Lunas,&#10;Budi Santoso,Al-Hidayah 1,,Belum Lunas,"></textarea>
-            <div class="bar-top">
-              <button id="btnSImportCsv" class="btn btn-primary btn-sm" type="button">Import Data Santri</button>
-            </div>
-
-            <h3 style="margin-top:18px;">Tambah 1 Santri Manual</h3>
-            <div class="grid2">
-              <div><label>Nama Santri</label><input id="sAddNama" placeholder="Nama lengkap santri" /></div>
-              <div><label>Kamar</label><input id="sAddKamar" placeholder="Contoh: Al-Falah 2" /></div>
-            </div>
-            <div class="grid2">
-              <div><label>Jumlah (default 3)</label><input id="sAddJml" type="number" min="1" value="3" /></div>
-              <div>
-                <label>Status Bayar</label>
-                <select id="sAddPay">
-                  <option value="belum_lunas">Belum Lunas</option>
-                  <option value="lunas">Lunas</option>
-                </select>
-              </div>
-            </div>
-            <label>Catatan (Opsional)</label>
-            <input id="sAddCatatan" placeholder="Contoh: Titip wali / pengurus kamar" />
-            <div class="bar-top">
-              <button id="btnSAdd" class="btn btn-primary btn-sm" type="button">+ Tambah Santri</button>
-            </div>
-
-            <h3 style="margin-top:18px;">Daftar & Edit Data Santri</h3>
-            <div class="grid2">
-              <input id="sSearch" placeholder="Cari nama santri / kamar..." />
-              <select id="sFilterKamar"><option value="">Semua Kamar</option></select>
-            </div>
-            <div class="grid2" style="margin-top:8px;">
-              <select id="sFilterAmbil">
-                <option value="all">Semua Status Ambil</option>
-                <option value="belum">Belum Diambil</option>
-                <option value="diambil">Sudah Diambil</option>
-              </select>
-              <select id="sFilterBayar">
-                <option value="all">Semua Status Bayar</option>
-                <option value="lunas">Lunas</option>
-                <option value="belum_lunas">Belum Lunas</option>
-              </select>
-            </div>
-            <div class="table-wrap" style="margin-top:10px;">
-              <table>
-                <thead><tr><th>Santri & Kamar</th><th>Jml</th><th>Bayar & Ambil</th><th>Aksi</th></tr></thead>
-                <tbody id="sTableBody"></tbody>
-              </table>
-            </div>
-
-            <div class="danger-zone">
-              <div style="font-weight:800;color:#991b1b;font-size:13px;">Reset Data Tab Santri Ini</div>
-              <div class="muted" style="color:#7f1d1d;margin:3px 0 8px;">Menghapus seluruh santri pada tab aktif (<b id="sClearLabel">Santri Putra</b>) tanpa menyentuh data plotingan atau tujuan luar.</div>
-              <button id="btnSClear" class="btn btn-danger btn-sm" type="button">Hapus Semua Data Tab Ini</button>
-            </div>
-          </div>
-
-          <!-- TAB: RIWAYAT LOKET -->
-          <div id="ktab-logs" class="hidden">
-            <div class="card">
-              <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; flex-wrap:wrap; margin-bottom:8px;">
-                <h2 style="margin:0;">Riwayat Loket Pengambilan</h2>
-                <div class="row-actions" style="margin:0;">
-                  <button class="btn btn-ghost btn-sm" id="btnKLogsExport" type="button">Export CSV</button>
-                  <button class="btn btn-ghost btn-sm" id="btnKLogsRefresh" type="button">Refresh</button>
-                </div>
-              </div>
-              <div class="grid2">
-                <div>
-                  <label style="margin-top:0;">Tanggal</label>
-                  <input id="klTanggal" type="date" />
-                </div>
-                <div>
-                  <label style="margin-top:0;">Petugas / Penjaga</label>
-                  <select id="klPetugas"><option value="">Semua Petugas</option></select>
-                </div>
-              </div>
-              <div class="grid2">
-                <div>
-                  <label>Kategori</label>
-                  <select id="klKategori">
-                    <option value="">Semua Kategori</option>
-                    <option value="santri_putra">Santri Putra</option>
-                    <option value="santri_putri">Santri Putri</option>
-                    <option value="smp">SMP</option>
-                    <option value="po">PO</option>
-                    <option value="sisa_bebas">Sisa Bebas</option>
-                  </select>
-                </div>
-                <div>
-                  <label>Aksi</label>
-                  <select id="klAksi">
-                    <option value="">Semua Aksi</option>
-                    <option value="ambil">Ambil</option>
-                    <option value="sebagian">Sebagian</option>
-                    <option value="batal">Batal</option>
-                    <option value="tambah">Tambah</option>
-                    <option value="edit">Edit</option>
-                    <option value="hapus">Hapus</option>
-                    <option value="hapus_massal">Reset</option>
-                  </select>
-                </div>
-              </div>
-              <label>Cari nama santri / kamar / petugas</label>
-              <input id="klSearch" type="search" placeholder="Cari..." />
-              <div class="table-wrap" style="margin-top:10px;">
-                <table>
-                  <thead>
-                    <tr>
-                      <th>Waktu (WIB)</th>
-                      <th>Petugas</th>
-                      <th>Aksi</th>
-                      <th>Nama / Kamar</th>
-                      <th>Jumlah / Status</th>
-                    </tr>
-                  </thead>
-                  <tbody id="klTableBody">
-                    <tr><td colspan="5" class="muted">Klik tab untuk memuat riwayat...</td></tr>
-                  </tbody>
-                </table>
-              </div>
-            </div>
-          </div>
-
-          <!-- TAB: PLOTINGAN -->
-          <div id="ktab-plots" class="hidden">
-            <h3>Buat Plotingan Baru</h3>
-            <div class="grid2">
-              <input id="kNewPlotName" placeholder="Nama Plotingan (misal: Kuning)" />
-              <input id="kNewPlotArea" placeholder="Area (opsional)" />
-            </div>
-            <label>PJ Rekomendasi (pisahkan dengan koma, tidak tampil di judul)</label>
-            <input id="kNewPlotPj" placeholder="Contoh: Fajar, Raka, Galih" />
-            <div class="bar-top">
-              <button id="btnKCreatePlot" class="btn btn-primary btn-sm" type="button">+ Buat Plotingan</button>
-            </div>
-            <div class="table-wrap" style="margin-top:12px;">
-              <table>
-                <thead>
-                  <tr><th>Plotingan</th><th>Status & Tim</th><th>Jam</th><th>Aksi</th></tr>
-                </thead>
-                <tbody id="kPlotsBody"></tbody>
-              </table>
-            </div>
-          </div>
-
-          <!-- TAB: PENGANTAR -->
-          <div id="ktab-couriers" class="hidden">
-            <h3>Tambah / Import Nama Pengantar</h3>
-            <div class="muted">Ketik 1 nama per baris atau pisahkan dengan koma. Saat nama dihapus, otomatis tercabut dari daftar <b>PJ Rekomendasi</b> di semua plotingan.</div>
-            <textarea id="kCourierText" placeholder="Andi&#10;Budi&#10;Citra"></textarea>
-            <div class="bar-top">
-              <button id="btnKImportCouriers" class="btn btn-primary btn-sm" type="button">Simpan Nama Pengantar</button>
-            </div>
-            <div class="table-wrap" style="margin-top:12px;">
-              <table>
-                <thead>
-                  <tr><th>Nama Pengantar</th><th>ACC Multi-Rute</th><th>Aksi</th></tr>
-                </thead>
-                <tbody id="kCouriersBody"></tbody>
-              </table>
-            </div>
-          </div>
-
-          <!-- TAB: IMPORT CSV & RESET -->
-          <div id="ktab-csv" class="hidden">
-            <div class="muted">
-              Format kolom: <b>Plotting, Jenis (Rumah/Lembaga), Nama Tujuan, Area, No WA, Jumlah, PJ Rekomendasi (opsional)</b>.<br/>
-              Bisa upload file <code>.csv/.txt</code> atau copy-paste langsung dari Excel / Google Sheets.
-            </div>
-            <label>Upload File CSV / TXT (Opsional)</label>
-            <input id="kCsvFile" type="file" accept=".csv,.txt,text/csv,text/plain" />
-            <label>Atau Tempel Data di Sini</label>
-            <textarea id="kCsvText" style="min-height:130px;" placeholder="Kuning,rumah,Ndalem Ibu Nyai,Pengasuh PPDS,,25,&quot;Fajar, Raka, Galih&quot;"></textarea>
-            <div class="bar-top">
-              <button id="btnKImportCsv" class="btn btn-primary btn-sm" type="button">Import Data Tujuan</button>
-            </div>
-
-            <div class="danger-zone">
-              <div style="font-weight:800;color:#991b1b;font-size:13.5px;">Reset Data Plotingan & Tujuan</div>
-              <div class="muted" style="color:#7f1d1d;margin:4px 0 10px;">
-                Menghapus seluruh <b>plotingan, daftar tujuan, dan antrean pengajuan</b> agar kamu bisa impor ulang data baru yang bersih tanpa menumpuk data lama.
-                Daftar <b>nama pengantar & tarif</b> tetap aman.
-              </div>
-              <button id="btnKResetData" class="btn btn-danger btn-sm" type="button">Reset Data Plotingan & Tujuan</button>
-            </div>
-          </div>
-
-          <!-- TAB: TARIF & REKAP -->
-          <div id="ktab-tarif" class="hidden">
-            <h3>Pengaturan Tarif Transport</h3>
-            <div class="grid2">
-              <div><label>Tarif Motor (Rp)</label><input id="tMotor" type="number" min="0" /></div>
-              <div><label>Tarif Mobil (Rp)</label><input id="tMobil" type="number" min="0" /></div>
-            </div>
-            <label>Tarif Gabung / Ikut (Opsional, Rp)</label>
-            <input id="tIkut" type="number" min="0" />
-            <div class="bar-top">
-              <button id="btnSaveTarif" class="btn btn-primary btn-sm" type="button">Simpan Tarif</button>
-              <button id="btnExportCsv" class="btn btn-ghost btn-sm" type="button">Export Rekap Plotingan (CSV)</button>
-              <button id="btnExportItemsCsv" class="btn btn-ghost btn-sm" type="button">Export Rincian Tujuan (CSV)</button>
-            </div>
-            <h3 style="margin-top:16px;">Rekap Pengantaran</h3>
-            <div class="table-wrap">
-              <table>
-                <thead><tr><th>Plotingan</th><th>Tim & Bantuan</th><th>Kendaraan</th><th>Tarif</th><th>Status</th></tr></thead>
-                <tbody id="kRecapBody"></tbody>
-              </table>
-            </div>
-          </div>
-        </div>
-      </div>
-    </div>
+    </section>
   </div>
 
-  <button id="btnToggleKoor" class="koor-corner-btn" type="button">Koordinator</button>
-
-  <!-- MODAL EDIT SANTRI (KOORDINATOR) -->
-  <div id="editSantriModal" class="hidden" style="position:fixed;inset:0;background:rgba(0,0,0,0.45);display:flex;align-items:center;justify-content:center;padding:16px;z-index:99;">
-    <div class="card" style="width:100%;max-width:440px;margin:0;">
-      <h2>Edit Data Santri</h2>
-      <input type="hidden" id="esId" />
-      <label>Nama Santri</label>
-      <input id="esNama" />
-      <div class="grid2">
-        <div><label>Kamar</label><input id="esKamar" /></div>
-        <div><label>Jumlah (pcs)</label><input id="esJumlah" type="number" min="1" /></div>
-      </div>
-      <label>Status Bayar</label>
-      <select id="esPay">
-        <option value="belum_lunas">Belum Lunas</option>
-        <option value="lunas">Lunas</option>
-      </select>
-      <label>Catatan (Opsional)</label>
-      <input id="esCatatan" />
-      <div class="bar-top">
-        <button id="btnEsSave" class="btn btn-primary btn-sm" type="button">Simpan Perubahan</button>
-        <button id="btnEsCancel" class="btn btn-ghost btn-sm" type="button">Batal</button>
-      </div>
-    </div>
-  </div>
-
-  <!-- MODAL EDIT PLOTINGAN -->
-  <div id="editPlotModal" class="hidden" style="position:fixed;inset:0;background:rgba(0,0,0,0.45);display:flex;align-items:center;justify-content:center;padding:16px;z-index:99;">
-    <div class="card" style="width:100%;max-width:440px;margin:0;">
-      <h2>Edit Plotingan</h2>
-      <input type="hidden" id="epId" />
-      <label>Nama Plotingan (tampil bersih di semua halaman)</label>
-      <input id="epNama" placeholder="Contoh: Kuning" />
-      <label>Area (Opsional)</label>
-      <input id="epArea" />
-      <label>PJ Rekomendasi (pisahkan dengan koma)</label>
-      <input id="epPj" placeholder="Contoh: Fajar, Raka, Galih" />
-      <div class="bar-top">
-        <button id="btnEpSave" class="btn btn-primary btn-sm" type="button">Simpan Perubahan</button>
-        <button id="btnEpCancel" class="btn btn-ghost btn-sm" type="button">Batal</button>
-      </div>
-    </div>
-  </div>
-
-  <!-- MODAL EDIT ITEM -->
-  <div id="editModal" class="hidden" style="position:fixed;inset:0;background:rgba(0,0,0,0.45);display:flex;align-items:center;justify-content:center;padding:16px;z-index:99;">
-    <div class="card" style="width:100%;max-width:440px;margin:0;">
-      <h2>Edit Tujuan</h2>
-      <input type="hidden" id="edId" />
-      <label>Jenis</label>
-      <select id="edJenis"><option value="rumah">Rumah</option><option value="lembaga">Lembaga</option></select>
-      <label>Nama Tujuan</label>
-      <input id="edNama" />
-      <label>Area / Patokan</label>
-      <input id="edArea" />
-      <div class="grid2">
-        <div><label>No. WA</label><input id="edWa" /></div>
-        <div><label>Jumlah</label><input id="edJml" type="number" min="1" /></div>
-      </div>
-      <label>Catatan</label>
-      <input id="edCatatan" />
-      <div class="bar-top">
-        <button id="btnEdSave" class="btn btn-primary btn-sm" type="button">Simpan Perubahan</button>
-        <button id="btnEdCancel" class="btn btn-ghost btn-sm" type="button">Batal</button>
-      </div>
-    </div>
-  </div>
-
-  <!-- MODAL AMBIL SEBAGIAN / SUDAH DIAMBIL -->
-  <div id="pickedModal" class="hidden" style="position:fixed;inset:0;background:rgba(0,0,0,0.45);display:flex;align-items:center;justify-content:center;padding:16px;z-index:99;">
+  <!-- MODAL KIRIM SEBAGIAN / TERKIRIM -->
+  <div id="deliverModal" class="modal-bg hidden">
     <div class="card" style="width:100%;max-width:420px;margin:0;">
-      <h2>Sudah Diambil / Ambil Sebagian</h2>
-      <div class="muted" id="pkInfo" style="margin-bottom:8px;"></div>
-      <input type="hidden" id="pkId" />
-      <label>Jumlah Kalender Diambil</label>
-      <input id="pkQty" type="number" min="1" value="1" />
-      <div class="muted" id="pkHint" style="margin-top:4px;"></div>
-      <label>Nama / Catatan Penerima</label>
-      <input id="pkNote" placeholder="Contoh: PO Bu Siti / Diambil sendiri" />
-      <div class="bar-top">
-        <button id="btnPkSave" class="btn btn-ok btn-sm" type="button">Simpan Pengambilan</button>
-        <button id="btnPkCancel" class="btn btn-ghost btn-sm" type="button">Batal</button>
+      <h2>Catat Kalender Terkirim</h2>
+      <div class="meta" id="dlInfo" style="margin-bottom:8px;"></div>
+      <input type="hidden" id="dlId" />
+      <input type="hidden" id="dlRem" />
+      <label>Jumlah Terkirim Sekarang</label>
+      <input id="dlQty" type="number" min="1" value="1" />
+      <div class="meta" id="dlHint" style="margin-top:4px;"></div>
+      <label>Catatan / Keterangan (Opsional)</label>
+      <input id="dlNote" placeholder="Contoh: Santri Putra Kamar A" />
+      <div class="actions">
+        <button id="btnDlSave" class="btn btn-ok btn-sm" type="button">Simpan Terkirim</button>
+        <button id="btnDlCancel" class="btn btn-ghost btn-sm" type="button">Batal</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- MODAL AJUKAN TUJUAN -->
+  <div id="reqModal" class="modal-bg hidden">
+    <div class="card" style="width:100%;max-width:460px;margin:0;">
+      <h2>Ambil / Ajukan Tujuan ke Rute Ini</h2>
+      <div class="mode-tabs">
+        <button id="tabReqTransfer" class="active" type="button">Dari Plotingan Lain</button>
+        <button id="tabReqNew" type="button">Alamat Baru</button>
+      </div>
+
+      <!-- MODE 1: AMBIL / PINDAH DARI PLOTINGAN LAIN -->
+      <div id="boxReqTransfer">
+        <div class="meta" style="margin-bottom:6px;">
+          Jika plotingan asal <b>belum diambil</b>, tujuan langsung berpindah tanpa ACC. Jika <b>sedang diantar</b>, menunggu ACC pemegang rute asal.
+        </div>
+        <input id="rqTransferSearch" placeholder="Cari nama tujuan / area dari plotingan lain..." />
+        <div id="rqTransferList" class="transfer-list"></div>
+      </div>
+
+      <!-- MODE 2: ALAMAT BARU -->
+      <div id="boxReqNew" class="hidden">
+        <div class="meta" style="margin-bottom:4px;">Alamat baru masuk ke antrean <b>ACC Koordinator</b>.</div>
+        <label>Jenis</label>
+        <select id="rqJenis"><option value="rumah">Rumah</option><option value="lembaga">Lembaga</option></select>
+        <label>Nama Tujuan</label>
+        <input id="rqNama" placeholder="Contoh: Ibu Siti / TPQ Al-Huda" />
+        <div id="rqDupWarn" class="dup-warn hidden"></div>
+        <label>Area / Patokan</label>
+        <input id="rqArea" placeholder="Contoh: RT 03 RW 02" />
+        <div class="grid2">
+          <div><label>No. WA (Opsional)</label><input id="rqWa" placeholder="0812..." /></div>
+          <div><label>Jumlah Kalender</label><input id="rqJml" type="number" min="1" value="1" /></div>
+        </div>
+        <label>Catatan (Opsional)</label>
+        <input id="rqCatatan" placeholder="Catatan untuk Koordinator" />
+        <div class="actions">
+          <button id="btnRqSend" class="btn btn-primary btn-sm" type="button">Kirim Alamat Baru</button>
+        </div>
+      </div>
+
+      <div class="actions" style="justify-content:flex-end;">
+        <button id="btnRqCancel" class="btn btn-ghost btn-sm" type="button">Tutup</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- MODAL TERIMA KASIH -->
+  <div id="thanksModal" class="modal-bg hidden">
+    <div class="card" style="width:100%;max-width:400px;margin:0;text-align:center;">
+      <div style="font-size:36px;">🎉</div>
+      <h2 id="thanksTitle" style="margin-top:6px;">Terima kasih!</h2>
+      <div class="meta" id="thanksDesc" style="margin-bottom:14px;">Pengantaran telah selesai tercatat.</div>
+      <div style="display:grid;gap:8px;">
+        <button id="btnThanksCopy" class="btn btn-ghost hidden" type="button">Salin Sisa untuk WA</button>
+        <button id="btnThanksOk" class="btn btn-primary" type="button">Lihat Dashboard</button>
       </div>
     </div>
   </div>
@@ -640,9 +327,21 @@ const $ = id => document.getElementById(id);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, m => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[m]));
 const norm = s => String(s || '').trim().toLowerCase();
 
-const urlParams = new URLSearchParams(location.search);
-const isSwitchMode = urlParams.get('ganti') === '1';
-const forceKoorMode = urlParams.get('koor') === '1';
+function isSisaPoolItem(item) {
+  if (!item) return false;
+  return norm(item.nama) === 'pre-order' || norm(item.area).includes('sisa');
+}
+
+function parseWIBToMs(str) {
+  const m = String(str || '').match(/(\d{4})-(\d{2})-(\d{2})\s+(\d{2}):(\d{2}):(\d{2})/);
+  if (!m) return 0;
+  return Date.parse(`${m[1]}-${m[2]}-${m[3]}T${m[4]}:${m[5]}:${m[6]}+07:00`) || 0;
+}
+
+function formatShortTime(wibStr) {
+  const m = String(wibStr || '').match(/(\d{2}:\d{2})/);
+  return m ? `${m[1]} WIB` : '';
+}
 
 function extractPjNames(plot) {
   if (plot && String(plot.pj_rekomendasi || '').trim()) {
@@ -653,58 +352,10 @@ function extractPjNames(plot) {
   return m[1].split(/[,;&/]+|\bdan\b/i).map(norm).filter(Boolean);
 }
 
-function isRecommendedForActors(plot, actors) {
-  if (!actors || !actors.length) return false;
+function isRecommendedNames(plot, namesStr) {
   const pjs = extractPjNames(plot);
   if (!pjs.length) return false;
-  return actors.map(norm).some(a => pjs.includes(a));
-}
-
-function formatHelpersText(plot) {
-  const hs = plot.helpers || [];
-  if (!hs.length) return '';
-  return hs.map(h => `${h.actor_names} [${h.kendaraan}]`).join('; ');
-}
-
-function getSisaPool() {
-  const candidates = state.items.filter(i =>
-    i.status === 'belum' &&
-    (norm(i.nama) === 'pre-order' || norm(i.area).includes('sisa'))
-  );
-  candidates.sort((a, b) => {
-    const ap = norm(a.nama) === 'pre-order' ? 0 : 1;
-    const bp = norm(b.nama) === 'pre-order' ? 0 : 1;
-    return ap - bp || (a.id - b.id);
-  });
-  return candidates[0] || null;
-}
-
-function updateAddSisaUI() {
-  const pool = getSisaPool();
-  const qty = Math.max(1, Math.floor(Number($('kAddJml').value || 1)));
-  const chk = $('kAddPotongSisa');
-  const wrap = $('kAddSisaWrap');
-  const txt = $('kAddSisaText');
-
-  if (!pool) {
-    chk.checked = false;
-    chk.disabled = true;
-    wrap.classList.add('empty');
-    txt.innerHTML = `<b>Sisa Pre-Order habis (0).</b> Tambahan ini akan menambah total di atas 1.500.`;
-    return;
-  }
-
-  const sisa = Number(pool.jumlah || 0);
-  if (sisa < qty) {
-    chk.checked = false;
-    chk.disabled = true;
-    wrap.classList.add('empty');
-    txt.innerHTML = `<b>Sisa ${esc(pool.nama)} tidak cukup</b> (tersedia: ${sisa}, butuh: ${qty}).`;
-  } else {
-    chk.disabled = false;
-    wrap.classList.remove('empty');
-    txt.innerHTML = `Ambil dari Sisa <b>${esc(pool.nama)}</b> (tersisa: <b>${sisa}</b> → jadi <b>${sisa - qty}</b>) agar total tetap 1.500`;
-  }
+  return String(namesStr || '').split(/[,;&/]+/).map(norm).filter(Boolean).some(n => pjs.includes(n));
 }
 
 function getDeviceToken() {
@@ -716,41 +367,34 @@ function getDeviceToken() {
   return t;
 }
 
-function saveSession(obj) {
-  localStorage.setItem('kalender_session', JSON.stringify(obj));
-}
-
 function loadSession() {
   try { return JSON.parse(localStorage.getItem('kalender_session') || 'null'); }
   catch { return null; }
 }
 
-function getSelectedActors() {
-  const arr = [$('selP1').value, $('selP2').value, $('selP3').value]
-    .map(v => v.trim()).filter(Boolean);
-  return [...new Set(arr)];
-}
-
-let state = { settings: {}, couriers: [], plottings: [], items: [], item_requests: [], join_requests: [] };
-let adminPin = sessionStorage.getItem('kalender_admin_pin') || '';
-let activeKTab = 'req';
-let firstLoadDone = false;
+const params = new URLSearchParams(location.search);
+let session = loadSession() || { mode: 'viewer', actors: [], kendaraan: '' };
+let activeTab = params.get('tab') || (session.mode === 'courier' ? 'rute' : 'dashboard');
+let activePlotId = Number(params.get('plot') || session.activePlotId || 0);
+let ruteFilter = 'all';
+let dashFilter = 'all';
+let state = { plottings: [], items: [], item_requests: [], incoming_transfers: [], join_requests: [], server_time_wib: '' };
+let pollTimer = null;
+let lastWaSummary = '';
 
 function toast(msg, type = 'ok') {
   const el = $('toast');
   el.textContent = msg;
-  el.className = 'alert ' + (type === 'err' ? 'alert-err' : 'alert-ok');
+  el.className = 'alert ' + (type === 'err' ? 'alert-err' : (type === 'warn' ? 'alert-warn' : 'alert-ok'));
   el.classList.remove('hidden');
   clearTimeout(window.__tt);
-  window.__tt = setTimeout(() => el.classList.add('hidden'), 6000);
+  window.__tt = setTimeout(() => el.classList.add('hidden'), 5500);
 }
 
-async function api(url, method = 'GET', body = null, useAdmin = false) {
-  const headers = { 'Content-Type': 'application/json' };
-  if (useAdmin && adminPin) headers['X-Admin-Pin'] = adminPin;
+async function api(url, method = 'GET', body = null) {
   const res = await fetch(url, {
     method,
-    headers,
+    headers: { 'Content-Type': 'application/json' },
     body: body ? JSON.stringify(body) : null
   });
   const data = await res.json().catch(() => ({ ok: false, error: 'Respon server tidak valid.' }));
@@ -758,1147 +402,765 @@ async function api(url, method = 'GET', body = null, useAdmin = false) {
   return data;
 }
 
-function showKoorView(show) {
-  $('secMasuk').classList.toggle('hidden', show);
-  $('secKoor').classList.toggle('hidden', !show);
-  $('btnToggleKoor').classList.toggle('hidden', show);
-  if (show && adminPin) {
-    $('koorLogin').classList.add('hidden');
-    $('koorPanel').classList.remove('hidden');
-    renderKoor();
+function formatHelpersText(plot) {
+  const hs = plot.helpers || [];
+  if (!hs.length) return '';
+  return hs.map(h => `${h.actor_names} [${h.kendaraan}]`).join('; ');
+}
+
+function buildWaSummary(plot) {
+  const remain = state.items.filter(i => i.plotting_id === plot.id && i.status !== 'terkirim');
+  const totalPcs = remain.reduce((s, i) => s + Number(i.jumlah || 1), 0);
+  const lines = remain.map((i, idx) =>
+    `${idx + 1}. ${i.nama}${i.area ? ' (' + i.area + ')' : ''} - ${i.jumlah} pcs [${i.status === 'tunda' ? 'Tunda' : 'Belum'}]`
+  );
+  return `Plotingan ${plot.nama_rute} — Sisa ${totalPcs} kalender (${remain.length} tujuan):\n` + lines.join('\n');
+}
+
+async function copyWaText(text) {
+  if (!text) return;
+  try {
+    await navigator.clipboard.writeText(text);
+    toast('Daftar sisa berhasil disalin. Tinggal tempel ke WA.');
+  } catch {
+    prompt('Salin teks ini secara manual:', text);
   }
 }
 
-async function loadState() {
-  const token = getDeviceToken();
-  const saved = loadSession();
-  const currentActors = getSelectedActors();
-  const checkActors = currentActors.length ? currentActors : (saved?.actors || []);
-  const qs = `?device_token=${encodeURIComponent(token)}&actors=${encodeURIComponent(checkActors.join(','))}`;
+function switchTab(tab) {
+  activeTab = tab;
+  $('navRute').classList.toggle('active', tab === 'rute');
+  $('navDash').classList.toggle('active', tab === 'dashboard');
+  $('secRute').classList.toggle('hidden', tab !== 'rute');
+  $('secDash').classList.toggle('hidden', tab !== 'dashboard');
+}
 
-  state = await api('/api/state' + qs, 'GET', null, Boolean(adminPin));
+function renderSessionHeader() {
+  const mine = state.plottings.find(p => p.is_mine);
+  if (mine && session.actors?.length) {
+    const roleTag = mine.is_helper ? ' (Gabung)' : '';
+    $('sessionLabel').textContent = `Tim: ${session.actors.join(', ')} • ${session.kendaraan || '-'}${roleTag}`;
+    $('btnHeaderBack').textContent = 'Info Perangkat';
+  } else if (session.mode === 'courier' && session.actors?.length) {
+    $('sessionLabel').textContent = `Tim: ${session.actors.join(', ')} • ${session.kendaraan || '-'}`;
+    $('btnHeaderBack').textContent = 'Keluar / Ganti Tim';
+  } else {
+    $('sessionLabel').textContent = 'Mode Pantau (Baca Saja)';
+    $('btnHeaderBack').textContent = 'Halaman Masuk';
+  }
+}
 
-  const minePlot = state.plottings.find(p => p.is_mine);
-  if (!firstLoadDone) {
-    firstLoadDone = true;
-    if (forceKoorMode) {
-      showKoorView(true);
-    } else if (!isSwitchMode && minePlot && saved?.mode === 'courier') {
-      window.location.replace(`/app.html?tab=rute&plot=${minePlot.id}`);
-      return;
+async function loadState(silent = false) {
+  try {
+    const token = getDeviceToken();
+    const actors = (session.actors || []).join(',');
+    state = await api(`/api/state?device_token=${encodeURIComponent(token)}&actors=${encodeURIComponent(actors)}`);
+
+    const mine = state.plottings.find(p => p.is_mine);
+    if (!activePlotId || !state.plottings.some(p => p.id === activePlotId)) {
+      activePlotId = mine ? mine.id : (state.plottings[0]?.id || 0);
     }
-  }
 
-  // Kunci form identitas jika perangkat masih terikat di rute aktif
-  const lockIdentity = Boolean(minePlot);
-  ['selP1', 'selP2', 'selP3', 'selKendaraan'].forEach(id => {
-    $(id).disabled = lockIdentity;
-  });
-  $('identityHint').innerHTML = lockIdentity
-    ? `<b style="color:#b45309;">Perangkat terkunci</b> karena masih aktif di rute <b>${esc(minePlot.nama_rute)}</b>. Akhiri/keluar dari rute dulu untuk ganti nama.`
-    : `Pilih nama pengantar (1–3 orang) — plotingan rekomendasi timmu otomatis naik ke paling atas.`;
+    const syncTxt = `Sync: ${formatShortTime(state.server_time_wib) || 'baru saja'}`;
+    $('syncStatus').textContent = syncTxt;
+    $('dashSyncStatus').textContent = syncTxt;
 
-  renderActiveBanner(minePlot);
-  renderCouriersDropdown();
-  renderPlotList(minePlot);
-  if (adminPin && !$('koorPanel').classList.contains('hidden')) {
-    renderKoor();
+    renderSessionHeader();
+    renderRute();
+    renderDashboard();
+  } catch (e) {
+    if (!silent) toast(e.message, 'err');
   }
 }
 
-function renderActiveBanner(minePlot) {
-  const el = $('activeBanner');
-  if (!minePlot) {
-    el.classList.add('hidden');
-    return;
-  }
-  const roleLabel = minePlot.is_helper ? ' (Anggota Gabung)' : '';
-  el.innerHTML = `
-    <div>
-      <b>Rute aktifmu masih berjalan${roleLabel}:</b> ${esc(minePlot.nama_rute)}
-      <div class="muted" style="color:#166534;">Perangkat ini terkunci sampai rute diakhiri atau kamu keluar dari gabung.</div>
-    </div>
-    <button class="btn btn-ok btn-sm" id="btnResumeTop" type="button">Lanjut ke Rute</button>
-  `;
-  el.classList.remove('hidden');
-  $('btnResumeTop').onclick = () => {
-    window.location.href = `/app.html?tab=rute&plot=${minePlot.id}`;
-  };
-}
-
-function renderCouriersDropdown() {
-  const prev = [$('selP1').value, $('selP2').value, $('selP3').value];
-  const saved = loadSession();
-  const opts = state.couriers.map(c => `<option value="${esc(c.nama)}">${esc(c.nama)}</option>`).join('');
-  $('selP1').innerHTML = `<option value="">-- Pilih Pengantar 1 --</option>` + opts;
-  $('selP2').innerHTML = `<option value="">-- Tidak ada --</option>` + opts;
-  $('selP3').innerHTML = `<option value="">-- Tidak ada --</option>` + opts;
-
-  $('selP1').value = prev[0] || (saved?.actors?.[0] || '');
-  $('selP2').value = prev[1] || (saved?.actors?.[1] || '');
-  $('selP3').value = prev[2] || (saved?.actors?.[2] || '');
-  if (saved?.kendaraan) $('selKendaraan').value = saved.kendaraan;
-}
-
-function statusBadge(st) {
+function plotBadge(st) {
   if (st === 'dalam_pengiriman') return `<span class="badge b-dalam">Dalam Pengiriman</span>`;
-  if (st === 'belum_tuntas') return `<span class="badge b-tunda">Belum Tuntas</span>`;
-  if (st === 'selesai') return `<span class="badge b-selesai">Selesai</span>`;
+  if (st === 'belum_tuntas') return `<span class="badge b-warn">Belum Tuntas</span>`;
+  if (st === 'selesai') return `<span class="badge b-ok">Selesai</span>`;
   return `<span class="badge b-tersedia">Tersedia</span>`;
 }
 
-function renderPlotList(minePlot) {
-  const box = $('plotList');
+function renderRute() {
+  const chips = $('plotChips');
   if (!state.plottings.length) {
-    box.innerHTML = `<div class="muted">Belum ada plotingan. Minta Koordinator membuat plotingan atau import CSV.</div>`;
+    chips.innerHTML = `<span class="meta">Belum ada plotingan.</span>`;
+    $('ruteSummary').innerHTML = '';
+    $('stopsWrap').innerHTML = '';
+    $('pendingReqBanner').classList.add('hidden');
+    $('joinReqBanner').classList.add('hidden');
+    $('incomingTransferBanner').classList.add('hidden');
     return;
   }
 
-  const actors = getSelectedActors();
-  const deviceLocked = Boolean(minePlot);
-  const statusRank = { tersedia: 0, belum_tuntas: 1, dalam_pengiriman: 2, selesai: 3 };
-  const sorted = [...state.plottings].sort((a, b) => {
-    if (a.is_mine !== b.is_mine) return a.is_mine ? -1 : 1;
-    const ra = isRecommendedForActors(a, actors) ? 1 : 0;
-    const rb = isRecommendedForActors(b, actors) ? 1 : 0;
-    if (ra !== rb) return rb - ra;
-    return (statusRank[a.status] ?? 9) - (statusRank[b.status] ?? 9) || (a.id - b.id);
+  chips.innerHTML = state.plottings.map(p => {
+    const lockedOther = p.status === 'dalam_pengiriman' && !p.is_mine;
+    const isAct = p.id === activePlotId;
+    return `
+      <button class="chip ${isAct ? 'active' : ''}" type="button"
+        data-pid="${p.id}" ${lockedOther ? 'disabled title="Sedang diantar tim lain"' : ''}>
+        ${esc(p.nama_rute)} ${lockedOther ? '🔒' : (p.is_mine ? '•' : '')}
+      </button>
+    `;
+  }).join('');
+  chips.querySelectorAll('[data-pid]').forEach(b => {
+    b.onclick = () => { activePlotId = Number(b.dataset.pid); renderRute(); };
   });
 
-  box.innerHTML = sorted.map(p => {
-    const its = state.items.filter(i => i.plotting_id === p.id);
-    const total = its.reduce((s, i) => s + Number(i.jumlah || 1), 0);
-    const done = its.filter(i => i.status === 'terkirim').reduce((s, i) => s + Number(i.jumlah || 1), 0);
-    const sisa = Math.max(0, total - done);
-    const team = [p.petugas, p.petugas_2, p.petugas_3].filter(Boolean).join(', ');
-    const helpersTxt = formatHelpersText(p);
-    const isRec = isRecommendedForActors(p, actors) && p.status !== 'selesai';
+  const plot = state.plottings.find(p => p.id === activePlotId);
+  if (!plot) return;
 
-    let actionHtml = '';
-    if (p.is_mine) {
-      actionHtml = `<button class="btn btn-ok btn-sm" type="button" data-resume="${p.id}">Lanjutkan Rute</button>`;
-    } else if (p.status === 'selesai') {
-      actionHtml = `<button class="btn btn-ghost btn-sm" type="button" disabled>Sudah Selesai</button>`;
-    } else if (p.status === 'dalam_pengiriman') {
-      if (p.my_pending_join_id) {
-        actionHtml = `
-          <div class="row-actions">
-            <span class="badge b-pending" style="align-self:center;">Menunggu ACC Pemegang Awal</span>
-            <button class="btn btn-danger btn-sm" type="button" data-canceljoin="${p.my_pending_join_id}">Batalkan Pengajuan</button>
+  const itsAll = state.items.filter(i => i.plotting_id === plot.id);
+  const order = { belum: 0, tunda: 1, terkirim: 2 };
+  itsAll.sort((a, b) => (order[a.status] ?? 9) - (order[b.status] ?? 9) || (a.urutan - b.urutan) || (a.id - b.id));
+
+  const cTerkirim = itsAll.filter(i => i.status === 'terkirim').length;
+  const cTunda = itsAll.filter(i => i.status === 'tunda').length;
+  const cBelum = itsAll.filter(i => i.status === 'belum').length;
+  const pcsTotal = itsAll.reduce((s, i) => s + Number(i.jumlah || 1), 0);
+  const pcsDone = itsAll.filter(i => i.status === 'terkirim').reduce((s, i) => s + Number(i.jumlah || 1), 0);
+  const pcsSisa = Math.max(0, pcsTotal - pcsDone);
+  const canEdit = plot.is_mine && (plot.is_lead || plot.is_helper);
+  const helpersTxt = formatHelpersText(plot);
+  const team = [plot.petugas, plot.petugas_2, plot.petugas_3].filter(Boolean).join(', ');
+
+  $('ruteSummary').innerHTML = `
+    <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:8px;flex-wrap:wrap;">
+      <div>
+        <div style="font-weight:800;">${esc(plot.nama_rute)} ${plotBadge(plot.status)}</div>
+        <div class="meta">${esc(plot.area || '-')} • ${cTerkirim} Terkirim, ${cTunda} Tunda, ${cBelum} Belum</div>
+        ${pcsSisa > 0 ? `<div class="sisa-pill">Sisa bawa: ${pcsSisa} kalender</div>` : (pcsTotal > 0 ? `<div class="badge b-ok" style="margin-top:4px;">Semua ${pcsTotal} kalender terkirim</div>` : '')}
+        ${team ? `<div class="meta" style="margin-top:4px;">Tim utama: <b>${esc(team)}</b> (${esc(plot.kendaraan || '-')})</div>` : ''}
+        ${helpersTxt ? `<div class="meta">Bantuan: <b>${esc(helpersTxt)}</b></div>` : ''}
+      </div>
+      <div style="display:flex;gap:6px;flex-wrap:wrap;">
+        ${pcsSisa > 0 ? `<button class="btn btn-ghost btn-sm" id="btnCopySisa" type="button">Salin Sisa WA</button>` : ''}
+        ${canEdit ? `<button class="btn btn-primary btn-sm" id="btnOpenReq" type="button">+ Ajukan Tujuan</button>` : ''}
+        ${plot.is_lead ? `<button class="btn btn-warn btn-sm" id="btnFinishManual" type="button">Akhiri Sementara</button>` : ''}
+        ${plot.is_helper ? `<button class="btn btn-danger btn-sm" id="btnLeaveJoin" type="button">Keluar dari Rute</button>` : ''}
+        ${!canEdit ? `<div class="meta" style="align-self:center;">${plot.status === 'dalam_pengiriman' ? '🔒 Terkunci milik tim lain.' : 'Mode baca saja.'}</div>` : ''}
+      </div>
+    </div>
+  `;
+
+  if ($('btnCopySisa')) {
+    $('btnCopySisa').onclick = () => copyWaText(buildWaSummary(plot));
+  }
+  if ($('btnOpenReq')) {
+    $('btnOpenReq').onclick = openReqModal;
+  }
+  if ($('btnFinishManual')) {
+    $('btnFinishManual').onclick = () => handleFinishManual(plot, cTerkirim, cTunda, cBelum);
+  }
+  if ($('btnLeaveJoin')) {
+    $('btnLeaveJoin').onclick = () => handleLeaveJoin(plot);
+  }
+
+  // KARTU PERMINTAAN GABUNG (KHUSUS PEMEGANG RUTE AWAL)
+  const joinBox = $('joinReqBanner');
+  const pendingJoins = plot.is_lead
+    ? (state.join_requests || []).filter(j => j.plotting_id === plot.id && j.status === 'pending')
+    : [];
+  if (pendingJoins.length) {
+    joinBox.classList.remove('hidden');
+    joinBox.innerHTML = `
+      <div style="font-weight:800;font-size:13.5px;margin-bottom:8px;color:#92400e;">Permintaan Gabung Rute (${pendingJoins.length})</div>
+      ${pendingJoins.map(j => {
+        const isRec = isRecommendedNames(plot, j.actor_names);
+        return `
+          <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;padding:8px 0;border-top:1px solid #fde68a;">
+            <div>
+              <b>${esc(j.actor_names)}</b>
+              <span class="badge ${isRec ? 'b-rek' : 'b-lintas'}">${isRec ? 'Rekomendasi' : 'Lintas Tim'}</span>
+              <div class="meta">Kendaraan: <b>${esc(j.kendaraan || 'Ikut / Bonceng')}</b></div>
+            </div>
+            <div style="display:flex;gap:6px;">
+              <button class="btn btn-ok btn-sm" type="button" data-jacc="${j.id}">ACC Gabung</button>
+              <button class="btn btn-danger btn-sm" type="button" data-jrej="${j.id}">Tolak</button>
+            </div>
           </div>
         `;
-      } else {
-        actionHtml = `<button class="btn btn-warn btn-sm" type="button" data-join="${p.id}" ${deviceLocked ? 'disabled' : ''}>Ajukan Gabung ke Rute</button>`;
-      }
-    } else {
-      actionHtml = `<button class="btn btn-primary btn-sm" type="button" data-claim="${p.id}" ${deviceLocked ? 'disabled' : ''}>Ambil Rute & Mulai</button>`;
-    }
+      }).join('')}
+    `;
+    joinBox.querySelectorAll('[data-jacc]').forEach(b => b.onclick = () => decideJoin(Number(b.dataset.jacc), 'approve'));
+    joinBox.querySelectorAll('[data-jrej]').forEach(b => b.onclick = () => decideJoin(Number(b.dataset.jrej), 'reject'));
+  } else {
+    joinBox.classList.add('hidden');
+  }
+
+  // KARTU PERMINTAAN PINDAH TUJUAN DARI RUTE INI (KHUSUS PEMEGANG RUTE ASAL / TIM B)
+  const incBox = $('incomingTransferBanner');
+  const incoming = plot.is_lead
+    ? (state.incoming_transfers || []).filter(t => t.source_plotting_id === plot.id)
+    : [];
+  if (incoming.length) {
+    incBox.classList.remove('hidden');
+    incBox.innerHTML = `
+      <div style="font-weight:800;font-size:13.5px;margin-bottom:8px;color:#92400e;">Permintaan Ambil Tujuan dari Rute Ini (${incoming.length})</div>
+      ${incoming.map(t => `
+        <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;padding:8px 0;border-top:1px solid #fde68a;">
+        <div>
+            <b>${esc(t.nama)}</b> (${t.jumlah} pcs)
+            <div class="meta">Diminta oleh: <b>${esc(t.requested_by)}</b> (ke <b>${esc(t.target_plot_name)}</b>)</div>
+            ${t.catatan ? `<div class="meta">Catatan: ${esc(t.catatan)}</div>` : ''}
+          </div>
+          <div style="display:flex;gap:6px;">
+            <button class="btn btn-ok btn-sm" type="button" data-tacc="${t.id}">ACC Pindah</button>
+            <button class="btn btn-danger btn-sm" type="button" data-trej="${t.id}">Tolak</button>
+          </div>
+        </div>
+      `).join('')}
+    `;
+    incBox.querySelectorAll('[data-tacc]').forEach(b => b.onclick = () => decideTransfer(Number(b.dataset.tacc), 'approve'));
+    incBox.querySelectorAll('[data-trej]').forEach(b => b.onclick = () => decideTransfer(Number(b.dataset.trej), 'reject'));
+  } else {
+    incBox.classList.add('hidden');
+  }
+
+  const pReqs = state.item_requests.filter(r => r.plotting_id === plot.id);
+  const banner = $('pendingReqBanner');
+  if (pReqs.length) {
+    banner.classList.remove('hidden');
+    banner.innerHTML = `
+      <div style="font-weight:800;font-size:13px;margin-bottom:6px;">Status Pengajuan Tujuan</div>
+      ${pReqs.map(r => {
+        const isTrf = Number(r.source_item_id || 0) > 0;
+        const waitLabel = isTrf ? 'Menunggu ACC Tim Asal' : 'Menunggu ACC Koor';
+        return `
+          <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;padding:6px 0;border-bottom:1px solid var(--line);font-size:12.5px;">
+            <div>
+              <b>${esc(r.nama)}</b> (${r.jumlah} pcs)${isTrf ? ' • <span class="badge b-lintas">Ambil Lintas Rute</span>' : ''} •
+              ${r.status === 'pending' ? `<span class="badge b-pending">${waitLabel}</span>` : `<span class="badge b-warn">Ditolak: ${esc(r.admin_note || '-')}</span>`}
+            </div>
+            ${(r.status === 'pending' && canEdit) ? `<button class="btn btn-ghost btn-sm" data-cancelreq="${r.id}" type="button">Batalkan</button>` : ''}
+          </div>
+        `;
+      }).join('')}
+    `;
+    banner.querySelectorAll('[data-cancelreq]').forEach(b => {
+      b.onclick = () => cancelReq(Number(b.dataset.cancelreq));
+    });
+  } else {
+    banner.classList.add('hidden');
+  }
+
+  const rq = norm($('ruteSearch').value);
+  const its = itsAll.filter(i => {
+    if (ruteFilter !== 'all' && i.status !== ruteFilter) return false;
+    if (rq && !norm(i.nama + ' ' + i.area + ' ' + i.catatan).includes(rq)) return false;
+    return true;
+  });
+
+  const wrap = $('stopsWrap');
+  if (!its.length) {
+    wrap.innerHTML = `<div class="card meta">Tidak ada tujuan yang cocok dengan filter/pencarian.</div>`;
+    return;
+  }
+
+  const serverMs = parseWIBToMs(state.server_time_wib) || Date.now();
+
+  wrap.innerHTML = its.map(i => {
+    const isLembaga = i.jenis === 'lembaga';
+    const isDone = i.status === 'terkirim';
+    const isTunda = i.status === 'tunda';
+    const isPicked = String(i.petugas_nama || '').includes('Diambil Sendiri');
+    const waDigits = String(i.no_wa || '').replace(/[^0-9]/g, '');
+    const waUrl = waDigits ? `https://wa.me/${waDigits.startsWith('0') ? '62' + waDigits.slice(1) : waDigits}` : '';
+    const mapsUrl = isLembaga ? `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(i.nama + ' ' + (i.area || '') + ' ' + (plot.area || ''))}` : '';
+
+    const updMs = parseWIBToMs(i.waktu_update);
+    const canCancelDone = canEdit && isDone && !isPicked && updMs > 0 && (serverMs - updMs) <= 5 * 60 * 1000;
+    const canCancelTunda = canEdit && isTunda;
 
     return `
-      <div class="plot-item ${isRec ? 'recommended' : ''}">
-        <div class="plot-head">
+      <div class="stop ${isDone ? 'done' : ''}">
+        <div class="stop-head">
           <div>
-            ${isRec ? `<div style="margin-bottom:4px;"><span class="badge b-rek">Rekomendasi Tim Kamu</span></div>` : ''}
-            <div class="plot-name">${esc(p.nama_rute)}</div>
-            <div class="plot-meta">${esc(p.area || 'Tanpa keterangan area')} • ${done}/${total} kalender terkirim</div>
-            ${p.status !== 'selesai' && total > 0 ? `<div class="sisa-pill">Sisa bawa: ${sisa} kalender</div>` : ''}
-            ${team ? `<div class="plot-meta" style="margin-top:4px;">Tim utama: <b>${esc(team)}</b> (${esc(p.kendaraan || '-')})</div>` : ''}
-            ${helpersTxt ? `<div class="plot-meta">Bantuan: <b>${esc(helpersTxt)}</b></div>` : ''}
-            ${p.pending_requests > 0 ? `<div class="plot-meta"><span class="badge b-pending">${p.pending_requests} tujuan menunggu ACC Koor</span></div>` : ''}
+            <div class="stop-name">${esc(i.nama)}</div>
+            <div class="meta">${esc(i.area || 'Tanpa keterangan area')} • <b>${i.jumlah} kalender</b></div>
+            ${i.catatan ? `<div class="meta">Catatan: ${esc(i.catatan)}</div>` : ''}
+            ${isDone && i.waktu_update ? `<div class="meta">Selesai: ${esc(i.waktu_update)} • ${esc(i.petugas_nama || '-')}</div>` : ''}
           </div>
-          ${statusBadge(p.status)}
+          <div style="display:flex;flex-direction:column;align-items:flex-end;gap:4px;">
+            <span class="badge ${isLembaga ? 'b-lembaga' : 'b-rumah'}">${isLembaga ? 'Lembaga' : 'Rumah'}</span>
+            ${isPicked ? `<span class="badge b-ok">Diambil Sendiri</span>` : (isDone ? `<span class="badge b-ok">Terkirim</span>` : (isTunda ? `<span class="badge b-warn">Tunda</span>` : ''))}
+          </div>
         </div>
-        ${actionHtml}
+        <div class="actions">
+          ${mapsUrl ? `<a class="btn btn-ghost btn-sm" href="${mapsUrl}" target="_blank" rel="noopener">Maps</a>` : ''}
+          ${waUrl ? `<a class="btn btn-ghost btn-sm" href="${waUrl}" target="_blank" rel="noopener">WA</a>` : ''}
+          ${canEdit && !isDone ? `
+            <button class="btn btn-ok btn-sm" type="button" data-upd="${i.id}" data-st="terkirim">Terkirim</button>
+            <button class="btn btn-warn btn-sm" type="button" data-upd="${i.id}" data-st="tunda">Tunda</button>
+          ` : ''}
+          ${canCancelTunda ? `<button class="btn btn-ghost btn-sm" type="button" data-undost="${i.id}">Batal Tunda</button>` : ''}
+          ${canCancelDone ? `<button class="btn btn-danger btn-sm" type="button" data-undost="${i.id}">Batal (< 5 mnt)</button>` : ''}
+        </div>
       </div>
     `;
   }).join('');
 
-  box.querySelectorAll('[data-resume]').forEach(btn => {
-    btn.onclick = () => { window.location.href = `/app.html?tab=rute&plot=${Number(btn.dataset.resume)}`; };
+  wrap.querySelectorAll('[data-upd]').forEach(b => {
+    b.onclick = () => onClickUpdateItem(Number(b.dataset.upd), b.dataset.st, cTunda + cBelum);
   });
-  box.querySelectorAll('[data-claim]').forEach(btn => {
-    btn.onclick = () => handleClaim(Number(btn.dataset.claim));
-  });
-  box.querySelectorAll('[data-join]').forEach(btn => {
-    btn.onclick = () => handleRequestJoin(Number(btn.dataset.join));
-  });
-  box.querySelectorAll('[data-canceljoin]').forEach(btn => {
-    btn.onclick = () => handleCancelJoin(Number(btn.dataset.canceljoin));
+  wrap.querySelectorAll('[data-undost]').forEach(b => {
+    b.onclick = () => cancelDelivery(Number(b.dataset.undost));
   });
 }
 
-async function handleClaim(plotId) {
-  const actors = getSelectedActors();
-  const kendaraan = $('selKendaraan').value;
-  if (!actors.length) {
-    toast('Pilih minimal Pengantar 1 terlebih dahulu.', 'err');
-    $('selP1').focus();
-    return;
-  }
-  if (!norm(kendaraan).includes('motor') && !norm(kendaraan).includes('mobil')) {
-    toast('Untuk membuka rute baru, wajib pilih Motor atau Mobil.', 'err');
-    $('selKendaraan').focus();
-    return;
-  }
+async function decideJoin(id, action) {
   try {
-    await api('/api/claim-route', 'POST', {
-      plotting_id: plotId,
+    const res = await api('/api/decide-join', 'POST', {
+      id,
+      action,
       device_token: getDeviceToken(),
-      actor_names: actors,
-      kendaraan
+      actor_names: session.actors || []
     });
-    saveSession({ mode: 'courier', actors, kendaraan, activePlotId: plotId });
-    window.location.href = `/app.html?tab=rute&plot=${plotId}`;
-  } catch (e) {
-    toast(e.message, 'err');
-  }
+    toast(action === 'approve'
+      ? `${res.actor_names} di-ACC bergabung ke rute ini!`
+      : `Permintaan gabung ${res.actor_names} ditolak.`);
+    await loadState();
+  } catch (e) { toast(e.message, 'err'); }
 }
 
-async function handleRequestJoin(plotId) {
-  const actors = getSelectedActors();
-  const kendaraan = $('selKendaraan').value;
-  if (!actors.length) {
-    toast('Pilih minimal Pengantar 1 terlebih dahulu.', 'err');
-    $('selP1').focus();
-    return;
-  }
+async function decideTransfer(id, action) {
   try {
-    await api('/api/request-join', 'POST', {
-      plotting_id: plotId,
+    const res = await api('/api/decide-transfer', 'POST', {
+      id,
+      action,
       device_token: getDeviceToken(),
-      actor_names: actors,
-      kendaraan
+      actor_names: session.actors || []
     });
-    saveSession({ mode: 'courier', actors, kendaraan, activePlotId: plotId });
-    toast('Permintaan gabung terkirim! Menunggu ACC dari pemegang rute awal.');
+    if (res.auto_finished) {
+      showThanksModal(res.team || session.actors || [], '');
+      return;
+    }
+    toast(action === 'approve'
+      ? `"${res.item_nama}" berhasil diserahkan ke ${res.requested_by}!`
+      : `Permintaan "${res.item_nama}" dari ${res.requested_by} ditolak.`);
     await loadState();
   } catch (e) {
     toast(e.message, 'err');
+    await loadState();
   }
 }
 
-async function handleCancelJoin(joinId) {
-  if (!confirm('Batalkan pengajuan gabung ini?')) return;
+async function handleLeaveJoin(plot) {
+  if (!confirm(`Keluar dari rute "${plot.nama_rute}"? Rute utama tetap berjalan untuk pemegang awal.`)) return;
   try {
-    await api('/api/cancel-join', 'POST', {
-      id: joinId,
+    await api('/api/leave-join', 'POST', {
+      plotting_id: plot.id,
       device_token: getDeviceToken()
     });
-    toast('Pengajuan gabung dibatalkan.');
+    toast('Kamu sudah keluar dari rute ini. Perangkat kini bebas.');
+    await loadState();
+    window.location.href = '/index.html?ganti=1';
+  } catch (e) { toast(e.message, 'err'); }
+}
+
+async function cancelDelivery(itemId) {
+  const item = state.items.find(x => x.id === itemId);
+  if (!item) return;
+  const label = item.status === 'terkirim'
+    ? `Batalkan status Terkirim untuk "${item.nama}" (${item.jumlah} pcs)?`
+    : `Kembalikan "${item.nama}" dari Tunda menjadi Belum?`;
+  if (!confirm(label)) return;
+  try {
+    const res = await api('/api/cancel-delivery', 'POST', {
+      id: itemId,
+      device_token: getDeviceToken(),
+      actor_names: session.actors || []
+    });
+    toast(res.merged ? `Dibatalkan! ${res.restored_qty} pcs digabungkan kembali ke baris induk Belum.` : 'Status tujuan berhasil dibatalkan.');
+    await loadState();
+  } catch (e) { toast(e.message, 'err'); }
+}
+
+function openReqModal() {
+  $('rqNama').value = ''; $('rqArea').value = ''; $('rqWa').value = ''; $('rqCatatan').value = ''; $('rqJml').value = '1';
+  $('rqTransferSearch').value = '';
+  $('rqDupWarn').classList.add('hidden');
+  setReqMode('transfer');
+  renderTransferCandidates();
+  $('reqModal').classList.remove('hidden');
+}
+
+function setReqMode(mode) {
+  const isTransfer = mode === 'transfer';
+  $('tabReqTransfer').classList.toggle('active', isTransfer);
+  $('tabReqNew').classList.toggle('active', !isTransfer);
+  $('boxReqTransfer').classList.toggle('hidden', !isTransfer);
+  $('boxReqNew').classList.toggle('hidden', isTransfer);
+}
+
+function renderTransferCandidates() {
+  const q = norm($('rqTransferSearch').value);
+  const candidates = state.items.filter(i => {
+    if (i.plotting_id === activePlotId) return false;
+    if (i.status === 'terkirim') return false;
+    if (isSisaPoolItem(i)) return false;
+    if (q) {
+      const pName = state.plottings.find(p => p.id === i.plotting_id)?.nama_rute || '';
+      if (!norm(i.nama + ' ' + i.area + ' ' + pName).includes(q)) return false;
+    }
+    return true;
+  }).slice(0, 40);
+
+  const box = $('rqTransferList');
+  if (!candidates.length) {
+    box.innerHTML = `<div class="meta" style="padding:12px;">Tidak ada tujuan dari plotingan lain yang cocok.</div>`;
+    return;
+  }
+
+  box.innerHTML = candidates.map(i => {
+    const srcPlot = state.plottings.find(p => p.id === i.plotting_id);
+    const pName = srcPlot?.nama_rute || '-';
+    const isBusy = srcPlot?.status === 'dalam_pengiriman';
+    return `
+      <div class="transfer-row">
+        <div>
+          <b>${esc(i.nama)}</b> (${i.jumlah} pcs)
+          <div class="meta">Asal: <b>${esc(pName)}</b> • ${isBusy ? 'Sedang diantar' : 'Belum diambil'}</div>
+        </div>
+        <button class="btn ${isBusy ? 'btn-warn' : 'btn-ok'} btn-sm" type="button" data-trf="${i.id}">
+          ${isBusy ? 'Minta ACC Tim' : 'Ambil Langsung'}
+        </button>
+      </div>
+    `;
+  }).join('');
+  box.querySelectorAll('[data-trf]').forEach(b => {
+    b.onclick = () => sendTransferReq(Number(b.dataset.trf));
+  });
+}
+
+async function sendTransferReq(sourceItemId) {
+  const item = state.items.find(x => x.id === sourceItemId);
+  if (!item) return;
+  const srcPlot = state.plottings.find(p => p.id === item.plotting_id);
+  const isBusy = srcPlot?.status === 'dalam_pengiriman';
+  const qty = Math.max(1, Number(item.jumlah || 1));
+
+  if (qty > 10) {
+    const okLarge = confirm(`Perhatian: tujuan "${item.nama}" berisi ${qty} kalender.\n\nYakin ingin mengambilnya ke rute kamu?`);
+    if (!okLarge) return;
+  }
+
+  let note = '';
+  if (isBusy) {
+    const n = prompt(`Kirim permintaan ke pemegang "${srcPlot?.nama_rute}" untuk mengambil "${item.nama}".\nCatatan (opsional):`, 'Sekalian satu jalur');
+    if (n === null) return;
+    note = n;
+  }
+
+  try {
+    const res = await api('/api/request-item', 'POST', {
+      plotting_id: activePlotId,
+      device_token: getDeviceToken(),
+      actor_names: session.actors || [],
+      source_item_id: sourceItemId,
+      catatan: note
+    });
+    $('reqModal').classList.add('hidden');
+    if (res.mode === 'transferred_direct') {
+      toast(`Berhasil! "${res.item_nama}" langsung masuk ke rute kamu (sinkron ke semua HP).`);
+    } else {
+      toast(`Permintaan dikirim ke pemegang rute "${res.from_plot}". Menunggu ACC mereka.`);
+    }
+    await loadState();
+  } catch (e) { toast(e.message, 'err'); }
+}
+
+function onClickUpdateItem(itemId, status, remainingCount) {
+  const item = state.items.find(x => x.id === itemId);
+  if (!item) return;
+
+  if (status === 'tunda') {
+    updateItem(itemId, 'tunda', '', null, remainingCount);
+    return;
+  }
+
+  const maxQty = Math.max(1, Number(item.jumlah || 1));
+  if (maxQty > 1) {
+    $('dlId').value = item.id;
+    $('dlRem').value = String(remainingCount);
+    $('dlInfo').innerHTML = `Tujuan: <b>${esc(item.nama)}</b> (tersedia <b>${maxQty} kalender</b>)`;
+    $('dlQty').max = String(maxQty);
+    $('dlQty').value = String(maxQty);
+    $('dlHint').textContent = `Isi sebagian (misal 30) jika baru dikirim bertahap. Sisa otomatis tetap berstatus Belum.`;
+    $('dlNote').value = '';
+    $('deliverModal').classList.remove('hidden');
+    return;
+  }
+
+  updateItem(itemId, 'terkirim', '', 1, remainingCount);
+}
+
+async function updateItem(itemId, status, catatanInput, qty, remainingCount) {
+  let catatan = catatanInput || '';
+  if (status === 'tunda') {
+    const c = prompt('Catatan tunda (opsional):', 'Rumah kosong / ditunda');
+    if (c === null) return;
+    catatan = c;
+  } else if (status === 'terkirim' && remainingCount === 1) {
+    const item = state.items.find(x => x.id === itemId);
+    const maxQty = Math.max(1, Number(item?.jumlah || 1));
+    if (!qty || qty >= maxQty) {
+      const ok = confirm('Ini tujuan terakhir di plotingan ini. Tandai Terkirim & otomatis selesaikan perjalanan?');
+      if (!ok) return;
+    }
+  }
+
+  try {
+    const payload = {
+      id: itemId,
+      status,
+      catatan,
+      device_token: getDeviceToken(),
+      actor_names: session.actors || []
+    };
+    if (qty !== null && qty !== undefined) payload.qty = qty;
+
+    const res = await api('/api/update-item', 'POST', payload);
+    $('deliverModal').classList.add('hidden');
+
+    if (res.auto_finished) {
+      showThanksModal(res.team || session.actors || [], '');
+      return;
+    }
+    if (res.split) {
+      toast(`Terkirim ${res.taken} kalender. Sisa baris asli: ${res.remaining} kalender.`);
+    } else if (res.waiting_acc_count > 0) {
+      toast(`Semua tujuan lama Terkirim! Auto-akhiri ditahan sementara menunggu ACC Koordinator (${res.waiting_acc_count} tujuan tambahan).`, 'warn');
+    } else {
+      toast(status === 'terkirim' ? 'Ditandai Terkirim (bisa dibatalkan dalam 5 menit).' : 'Ditandai Tunda.');
+    }
     await loadState();
   } catch (e) {
     toast(e.message, 'err');
   }
 }
 
-// ===== KOORDINATOR =====
-function renderKoor() {
-  const pendingReqs = state.item_requests.filter(r => r.status === 'pending');
-  $('badgeReqCount').textContent = pendingReqs.length ? `(${pendingReqs.length})` : '';
+async function handleFinishManual(plot, cDone, cTunda, cBelum) {
+  const msg = `Akhiri pengiriman "${plot.nama_rute}" sekarang?\n\nRingkasan: ${cDone} Terkirim, ${cTunda} Tunda, ${cBelum} Belum.\n\nJika masih ada yang Tunda/Belum, status berubah jadi "Belum Tuntas" agar bisa dilanjutkan tim lain.`;
+  if (!confirm(msg)) return;
+  try {
+    const waText = (cTunda + cBelum > 0) ? buildWaSummary(plot) : '';
+    const res = await api('/api/finish-route', 'POST', {
+      plotting_id: plot.id,
+      device_token: getDeviceToken(),
+      actor_names: session.actors || []
+    });
+    showThanksModal(res.team || session.actors || [], waText);
+  } catch (e) {
+    toast(e.message, 'err');
+  }
+}
 
-  const plotOpts = state.plottings.map(p => `<option value="${p.id}">${esc(p.nama_rute)}</option>`).join('');
-  const prevAdd = $('kAddPlot').value;
-  const prevFlt = $('kFilterPlot').value;
-  $('kAddPlot').innerHTML = plotOpts;
-  $('kFilterPlot').innerHTML = `<option value="">Semua Plotingan</option>` + plotOpts;
-  if (prevAdd) $('kAddPlot').value = prevAdd;
-  if (prevFlt) $('kFilterPlot').value = prevFlt;
+async function cancelReq(id) {
+  if (!confirm('Batalkan pengajuan tujuan ini?')) return;
+  try {
+    const res = await api('/api/cancel-request', 'POST', {
+      id,
+      device_token: getDeviceToken(),
+      actor_names: session.actors || []
+    });
+    if (res.auto_finished) {
+      showThanksModal(res.team || session.actors || [], '');
+      return;
+    }
+    toast('Pengajuan dibatalkan.');
+    await loadState();
+  } catch (e) {
+    toast(e.message, 'err');
+  }
+}
 
-  const pool = getSisaPool();
-  const reqBox = $('reqList');
-  if (!pendingReqs.length) {
-    reqBox.innerHTML = `<div class="muted">Tidak ada pengajuan tujuan baru yang menunggu ACC.</div>`;
-  } else {
-    reqBox.innerHTML = pendingReqs.map(r => {
-      const pName = state.plottings.find(p => p.id === r.plotting_id)?.nama_rute || '-';
-      const isTransfer = Number(r.source_item_id || 0) > 0;
-      const srcItem = isTransfer ? state.items.find(i => i.id === Number(r.source_item_id)) : null;
-      const srcPlotName = srcItem ? (state.plottings.find(p => p.id === srcItem.plotting_id)?.nama_rute || '-') : '-';
-      const dup = isTransfer ? null : findDuplicate(r.nama, r.plotting_id);
-      const qty = Math.max(1, Number(r.jumlah || 1));
-      const sisa = pool ? Number(pool.jumlah || 0) : 0;
-      const canDeduct = pool && sisa >= qty;
-      const sisaLabel = canDeduct
-        ? `Ambil dari Sisa <b>${esc(pool.nama)}</b> (${sisa} → <b>${sisa - qty}</b>)`
-        : (pool ? `Sisa <b>${esc(pool.nama)}</b> tidak cukup (${sisa}, butuh ${qty})` : `Sisa Pre-Order habis (0)`);
+function showThanksModal(team, waText) {
+  const names = (team || []).filter(Boolean).join(', ') || 'Tim Pengantar';
+  lastWaSummary = waText || '';
+  $('thanksTitle').textContent = `Terima kasih, ${names}!`;
+  $('thanksDesc').textContent = lastWaSummary
+    ? 'Perjalanan ditutup sebagai Belum Tuntas. Kamu bisa langsung menyalin daftar sisa untuk dikirim ke WA.'
+    : 'Perjalanan sudah selesai dan progres otomatis tersimpan di Dashboard.';
+  $('btnThanksCopy').classList.toggle('hidden', !lastWaSummary);
+  $('thanksModal').classList.remove('hidden');
+}
+
+function renderDashboard() {
+  const total = state.items.reduce((s, i) => s + Number(i.jumlah || 1), 0);
+  const done = state.items.filter(i => i.status === 'terkirim').reduce((s, i) => s + Number(i.jumlah || 1), 0);
+  const tunda = state.items.filter(i => i.status === 'tunda').reduce((s, i) => s + Number(i.jumlah || 1), 0);
+  const belum = state.items.filter(i => i.status === 'belum').reduce((s, i) => s + Number(i.jumlah || 1), 0);
+  const pct = total ? Math.round((done / total) * 100) : 0;
+
+  $('kpiTotal').textContent = total;
+  $('kpiDone').textContent = done;
+  $('kpiTunda').textContent = tunda;
+  $('kpiBelum').textContent = belum;
+  $('kpiPctText').textContent = `Progres keseluruhan: ${pct}%`;
+  $('kpiBar').style.width = pct + '%';
+
+  const ps = state.pickup_summary || {};
+  const loketCats = [
+    ['santri_putra', 'Santri Putra'],
+    ['santri_putri', 'Santri Putri'],
+    ['smp', 'SMP'],
+    ['po', 'Pre-Order (PO)'],
+    ['sisa_bebas', 'Sisa Bebas']
+  ];
+  const dashLoketEl = $('dashLoket');
+  if (dashLoketEl) {
+    dashLoketEl.innerHTML = loketCats.map(([key, label]) => {
+      const s = ps[key] || { total_qty: 0, diambil_qty: 0, count: 0, belum_lunas_count: 0 };
+      const tq = Number(s.total_qty || 0);
+      const dq = Number(s.diambil_qty || 0);
+      const bl = Number(s.belum_lunas_count || 0);
+      const lpct = tq > 0 ? Math.round((dq / tq) * 100) : 0;
       return `
-        <div class="plot-item">
-          <div class="plot-head">
-            <div>
-              <div class="plot-name">
-                ${esc(r.nama)}
-                ${isTransfer ? `<span class="badge b-pindah">Pindah Rute</span>` : `<span class="badge b-tersedia">Alamat Baru</span>`}
-              </div>
-              ${isTransfer
-                ? `<div class="plot-meta">Dari <b>${esc(srcPlotName)}</b> → pindah ke <b>${esc(pName)}</b> • ${qty} kalender</div>`
-                : `<div class="plot-meta">Plotingan: <b>${esc(pName)}</b> • ${esc(r.area || '-')} • ${qty} kalender</div>`
-              }
-              <div class="plot-meta">Diajukan oleh: <b>${esc(r.requested_by || '-')}</b> • ${esc(r.created_at || '')}</div>
-              ${r.catatan ? `<div class="plot-meta">Catatan: ${esc(r.catatan)}</div>` : ''}
-              ${dup ? `<div class="dup-warn">Peringatan duplikat: mirip dengan "${esc(dup.nama)}" (${esc(dup.plotName)}).</div>` : ''}
-            </div>
-            <span class="badge b-pending">Menunggu ACC</span>
+        <div class="stop" style="margin:0;">
+          <div class="stop-head">
+            <div style="font-weight:800;">${esc(label)}</div>
+            <span class="badge ${tq > 0 && dq >= tq ? 'b-ok' : 'b-tersedia'}">${lpct}%</span>
           </div>
-          ${!isTransfer ? `
-            <label class="check-row ${canDeduct ? '' : 'empty'}" style="margin-top:4px;">
-              <input type="checkbox" data-acc-sisa="${r.id}" ${canDeduct ? 'checked' : 'disabled'} />
-              <span>${sisaLabel}</span>
-            </label>
-          ` : ''}
-          <div class="row-actions">
-            <button class="btn btn-ok btn-sm" type="button" data-acc="${r.id}">${isTransfer ? 'ACC & Pindahkan' : 'ACC & Masuk Rute'}</button>
-            <button class="btn btn-danger btn-sm" type="button" data-rej="${r.id}">Tolak</button>
-          </div>
+          <div class="meta">${dq}/${tq} kalender diambil (${Number(s.count || 0)} data)</div>
+          ${bl > 0 ? `<div class="meta" style="color:var(--warn);font-weight:700;">⚠ ${bl} belum lunas</div>` : ''}
         </div>
       `;
     }).join('');
-    reqBox.querySelectorAll('[data-acc]').forEach(b => b.onclick = () => approveReq(Number(b.dataset.acc)));
-    reqBox.querySelectorAll('[data-rej]').forEach(b => b.onclick = () => rejectReq(Number(b.dataset.rej)));
   }
 
-  updateAddSisaUI();
-
-  const q = norm($('kSearchItem').value);
-  const fPlot = Number($('kFilterPlot').value || 0);
-  const filteredItems = state.items.filter(i => {
-    if (fPlot && i.plotting_id !== fPlot) return false;
-    if (q && !norm(i.nama + ' ' + i.area + ' ' + i.catatan + ' ' + (i.petugas_nama || '')).includes(q)) return false;
-    return true;
-  });
-
-  $('kItemsBody').innerHTML = filteredItems.map(i => {
-    const pName = state.plottings.find(p => p.id === i.plotting_id)?.nama_rute || '-';
-    const pickedNote = String(i.petugas_nama || '').includes('Diambil Sendiri') ? ' (Diambil Sendiri)' : '';
-    const dariSisaBadge = Number(i.dari_sisa) === 1 ? ` <span class="badge b-sisa">Dari Sisa</span>` : '';
-    const stBadge = i.status === 'terkirim'
-      ? `<span class="badge b-selesai">Terkirim${pickedNote}</span>`
-      : (i.status === 'tunda' ? `<span class="badge b-tunda">Tunda</span>` : `<span class="badge b-tersedia">Belum</span>`);
-    const senderInfo = (i.status === 'terkirim' || i.status === 'tunda') && i.petugas_nama
-      ? `<div class="muted" style="margin-top:3px;">Oleh: <b>${esc(i.petugas_nama)}</b>${i.kendaraan_nama && i.kendaraan_nama !== '-' ? ` (${esc(i.kendaraan_nama)})` : ''}<br/>${esc(i.waktu_update || '')}</div>`
-      : '';
-    return `
-      <tr>
-        <td><b>${esc(i.nama)}</b>${dariSisaBadge}<div class="muted">${esc(i.jenis)} • ${esc(i.area || '-')} • <b>${i.jumlah} pcs</b></div></td>
-        <td>${esc(pName)}</td>
-        <td>${stBadge}${senderInfo}${i.catatan ? `<div class="muted">${esc(i.catatan)}</div>` : ''}</td>
-        <td>
-          <div class="row-actions">
-            ${i.status !== 'terkirim' ? `<button class="btn btn-ok btn-sm" data-picked="${i.id}" type="button">Sudah Diambil</button>` : `<button class="btn btn-warn btn-sm" data-unlock="${i.id}" type="button">Buka Kunci</button>`}
-            <button class="btn btn-ghost btn-sm" data-edit="${i.id}" type="button">Edit</button>
-            <button class="btn btn-danger btn-sm" data-delitem="${i.id}" type="button">Hapus</button>
-          </div>
-        </td>
-      </tr>
-    `;
-  }).join('') || `<tr><td colspan="4" class="muted">Tidak ada tujuan ditemukan.</td></tr>`;
-
-  $('kItemsBody').querySelectorAll('[data-picked]').forEach(b => b.onclick = () => openPickedModal(Number(b.dataset.picked)));
-  $('kItemsBody').querySelectorAll('[data-unlock]').forEach(b => b.onclick = () => unlockItem(Number(b.dataset.unlock)));
-  $('kItemsBody').querySelectorAll('[data-edit]').forEach(b => b.onclick = () => openEdit(Number(b.dataset.edit)));
-  $('kItemsBody').querySelectorAll('[data-delitem]').forEach(b => b.onclick = () => deleteItem(Number(b.dataset.delitem)));
-
-  $('kPlotsBody').innerHTML = state.plottings.map(p => {
+  $('dashPlots').innerHTML = state.plottings.map(p => {
+    const its = state.items.filter(i => i.plotting_id === p.id);
+    const pt = its.reduce((s, i) => s + Number(i.jumlah || 1), 0);
+    const pd = its.filter(i => i.status === 'terkirim').reduce((s, i) => s + Number(i.jumlah || 1), 0);
     const team = [p.petugas, p.petugas_2, p.petugas_3].filter(Boolean).join(', ');
     const helpersTxt = formatHelpersText(p);
     return `
-      <tr>
-        <td>
-          <b>${esc(p.nama_rute)}</b>
-          <div class="muted">${esc(p.area || '-')}</div>
-          ${p.pj_rekomendasi ? `<div class="muted">Rekomendasi: <b>${esc(p.pj_rekomendasi)}</b></div>` : ''}
-        </td>
-        <td>
-          ${statusBadge(p.status)}
-          ${team ? `<div class="muted">${esc(team)} (${esc(p.kendaraan || '-')})</div>` : ''}
-          ${helpersTxt ? `<div class="muted">Bantuan: <b>${esc(helpersTxt)}</b></div>` : ''}
-        </td>
-        <td class="muted">${esc(p.waktu_ambil || '-')}<br/>→ ${esc(p.waktu_selesai || '-')}</td>
-        <td>
-          <div class="row-actions">
-            <button class="btn btn-ghost btn-sm" data-editplot="${p.id}" type="button">Edit</button>
-            ${p.status === 'dalam_pengiriman' ? `<button class="btn btn-warn btn-sm" data-release="${p.id}" type="button">Lepas Paksa</button>` : ''}
-            <button class="btn btn-danger btn-sm" data-delplot="${p.id}" type="button">Hapus</button>
-          </div>
-        </td>
-      </tr>
+      <div class="stop" style="margin:0;">
+        <div class="stop-head">
+          <div style="font-weight:800;">${esc(p.nama_rute)}</div>
+          ${plotBadge(p.status)}
+        </div>
+        <div class="meta">${pd}/${pt} kalender terkirim</div>
+        ${team ? `<div class="meta">Tim utama: <b>${esc(team)}</b></div>` : ''}
+        ${helpersTxt ? `<div class="meta">Bantuan: <b>${esc(helpersTxt)}</b></div>` : ''}
+        ${p.waktu_ambil ? `<div class="meta">${esc(p.waktu_ambil)} → ${esc(p.waktu_selesai || 'Berjalan')}</div>` : ''}
+      </div>
     `;
-  }).join('');
-  $('kPlotsBody').querySelectorAll('[data-editplot]').forEach(b => b.onclick = () => openEditPlot(Number(b.dataset.editplot)));
-  $('kPlotsBody').querySelectorAll('[data-release]').forEach(b => b.onclick = () => forceRelease(Number(b.dataset.release)));
-  $('kPlotsBody').querySelectorAll('[data-delplot]').forEach(b => b.onclick = () => deletePlot(Number(b.dataset.delplot)));
+  }).join('') || `<div class="meta">Belum ada plotingan.</div>`;
 
-  $('kCouriersBody').innerHTML = state.couriers.map(c => `
-    <tr>
-      <td><b>${esc(c.nama)}</b></td>
-      <td>
-        <button class="btn ${Number(c.allow_multi) === 1 ? 'btn-ok' : 'btn-ghost'} btn-sm"
-          data-multi="${c.id}" data-val="${Number(c.allow_multi) === 1 ? 0 : 1}" type="button">
-          ${Number(c.allow_multi) === 1 ? 'ACC Aktif' : 'Nonaktif'}
-        </button>
-      </td>
-      <td><button class="btn btn-danger btn-sm" data-delc="${c.id}" type="button">Hapus</button></td>
-    </tr>
-  `).join('');
-  $('kCouriersBody').querySelectorAll('[data-multi]').forEach(b => b.onclick = () => toggleMulti(Number(b.dataset.multi), Number(b.dataset.val)));
-  $('kCouriersBody').querySelectorAll('[data-delc]').forEach(b => b.onclick = () => deleteCourier(Number(b.dataset.delc)));
+  const q = norm($('dashSearch').value);
+  const rows = state.items.filter(i => {
+    if (dashFilter !== 'all' && i.status !== dashFilter) return false;
+    if (q && !norm(i.nama + ' ' + i.area + ' ' + (i.petugas_nama || '')).includes(q)) return false;
+    return true;
+  });
 
-  $('tMotor').value = state.settings.tarif_motor || 0;
-  $('tMobil').value = state.settings.tarif_mobil || 0;
-  $('tIkut').value = state.settings.tarif_ikut || 0;
-  $('kRecapBody').innerHTML = state.plottings.map(p => {
-    const team = [p.petugas, p.petugas_2, p.petugas_3].filter(Boolean).join(', ') || '-';
-    const helpersTxt = formatHelpersText(p);
+  $('dashTable').innerHTML = rows.map(i => {
+    const pName = state.plottings.find(p => p.id === i.plotting_id)?.nama_rute || '-';
+    const isPicked = String(i.petugas_nama || '').includes('Diambil Sendiri');
+    const st = i.status === 'terkirim'
+      ? `<span class="badge b-ok">${isPicked ? 'Diambil Sendiri' : 'Terkirim'}</span>`
+      : (i.status === 'tunda' ? `<span class="badge b-warn">Tunda</span>` : `<span class="badge b-tersedia">Belum</span>`);
     return `
       <tr>
-        <td><b>${esc(p.nama_rute)}</b></td>
-        <td>${esc(team)}${helpersTxt ? `<div class="muted">Bantuan: ${esc(helpersTxt)}</div>` : ''}</td>
-        <td>${esc(p.kendaraan || '-')}</td>
-        <td>Rp ${Number(p.tarif_snapshot || 0).toLocaleString('id-ID')}</td>
-        <td>${statusBadge(p.status)}</td>
+        <td><b>${esc(i.nama)}</b><div class="meta">${esc(i.jenis)} • ${esc(i.area || '-')} • ${i.jumlah} pcs</div></td>
+        <td>${esc(pName)}</td>
+        <td>${st}${i.catatan ? `<div class="meta">${esc(i.catatan)}</div>` : ''}</td>
+        <td class="meta">${esc(i.petugas_nama || '-')}<br/>${esc(i.waktu_update || '-')}</td>
       </tr>
     `;
-  }).join('');
+  }).join('') || `<tr><td colspan="4" class="meta">Tidak ada data cocok.</td></tr>`;
 }
 
-function findDuplicate(name, plotId) {
-  const n = norm(name);
-  if (!n || n.length < 3) return null;
-  const hit = state.items.find(i => norm(i.nama) === n || (norm(i.nama).includes(n) && i.plotting_id === Number(plotId)));
-  if (!hit) return null;
-  const plotName = state.plottings.find(p => p.id === hit.plotting_id)?.nama_rute || '-';
-  return { nama: hit.nama, plotName };
-}
-
-function updateDupWarn() {
-  const d = findDuplicate($('kAddNama').value, $('kAddPlot').value);
-  const el = $('kDupWarn');
-  if (d) {
-    el.textContent = `Peringatan duplikat: "${d.nama}" sudah ada di ${d.plotName}. Pastikan tidak dobel.`;
+function checkReqDup() {
+  const n = norm($('rqNama').value);
+  const el = $('rqDupWarn');
+  if (!n || n.length < 3) return el.classList.add('hidden');
+  const hit = state.items.find(i => norm(i.nama) === n || (norm(i.nama).includes(n) && i.plotting_id === activePlotId));
+  if (hit) {
+    const pn = state.plottings.find(p => p.id === hit.plotting_id)?.nama_rute || '-';
+    el.textContent = `Peringatan duplikat: "${hit.nama}" sudah ada di ${pn}. Pakai tab "Dari Plotingan Lain" supaya tidak dobel.`;
     el.classList.remove('hidden');
   } else {
     el.classList.add('hidden');
   }
 }
 
-function openEditPlot(id) {
-  const p = state.plottings.find(x => x.id === id);
-  if (!p) return;
-  $('epId').value = p.id;
-  $('epNama').value = p.nama_rute || '';
-  $('epArea').value = p.area || '';
-  $('epPj').value = p.pj_rekomendasi || '';
-  $('editPlotModal').classList.remove('hidden');
-}
+// ===== LISTENERS =====
+$('navRute').onclick = () => switchTab('rute');
+$('navDash').onclick = () => switchTab('dashboard');
+$('ruteSearch').oninput = renderRute;
+$('dashSearch').oninput = renderDashboard;
 
-function openPickedModal(id) {
-  const i = state.items.find(x => x.id === id);
-  if (!i) return;
-  const maxQty = Math.max(1, Number(i.jumlah || 1));
-  $('pkId').value = i.id;
-  $('pkInfo').innerHTML = `Tujuan: <b>${esc(i.nama)}</b> (tersedia <b>${maxQty} kalender</b>)`;
-  $('pkQty').max = String(maxQty);
-  $('pkQty').value = String(maxQty);
-  $('pkHint').textContent = maxQty > 1
-    ? `Isi kurang dari ${maxQty} jika hanya diambil sebagian (otomatis dipisah jadi sisa Belum + catatan Terkirim).`
-    : 'Akan ditandai Terkirim (Diambil Sendiri) dan sinkron ke rute pengantar.';
-  $('pkNote').value = 'Diambil sendiri';
-  $('pickedModal').classList.remove('hidden');
-}
-
-async function approveReq(id) {
-  const chk = document.querySelector(`[data-acc-sisa="${id}"]`);
-  const potongSisa = chk ? chk.checked : false;
-  try {
-    const res = await api('/api/admin/approve-request', 'POST', { id, potong_sisa: potongSisa }, true);
-    if (res.transferred) {
-      toast('Pengajuan di-ACC: tujuan berhasil dipindahkan dari plotingan asal (total tetap 1.500).');
-    } else if (res.deducted) {
-      toast(`Pengajuan di-ACC • Sisa ${res.pool_name}: ${res.sisa_before} → ${res.sisa_after} kalender.`);
-    } else {
-      toast('Pengajuan di-ACC dan langsung masuk ke rute pengantar.');
-    }
-    await loadState();
-  } catch (e) { toast(e.message, 'err'); }
-}
-
-async function rejectReq(id) {
-  const note = prompt('Alasan penolakan (opsional):', 'Data dobel / di luar plotingan');
-  if (note === null) return;
-  try {
-    const res = await api('/api/admin/reject-request', 'POST', { id, admin_note: note }, true);
-    toast(res.auto_finished ? 'Pengajuan ditolak dan plotingan otomatis selesai.' : 'Pengajuan ditolak.');
-    await loadState();
-  } catch (e) { toast(e.message, 'err'); }
-}
-
-async function unlockItem(id) {
-  if (!confirm('Buka kunci tujuan ini dan kembalikan ke status Belum?')) return;
-  try {
-    await api('/api/admin/unlock-item', 'POST', { id }, true);
-    toast('Kunci tujuan berhasil dibuka.');
-    await loadState();
-  } catch (e) { toast(e.message, 'err'); }
-}
-
-function openEdit(id) {
-  const i = state.items.find(x => x.id === id);
-  if (!i) return;
-  $('edId').value = i.id;
-  $('edJenis').value = i.jenis;
-  $('edNama').value = i.nama;
-  $('edArea').value = i.area || '';
-  $('edWa').value = i.no_wa || '';
-  $('edJml').value = i.jumlah || 1;
-  $('edCatatan').value = i.catatan || '';
-  $('editModal').classList.remove('hidden');
-}
-
-async function deleteItem(id) {
-  const item = state.items.find(x => x.id === id);
-  if (!item) return;
-  if (!confirm(`Hapus tujuan "${item.nama}" (${item.jumlah} pcs) secara permanen?`)) return;
-
-  let kembalikanSisa = false;
-  if (Number(item.dari_sisa) === 1) {
-    kembalikanSisa = confirm(
-      `Tujuan ini sebelumnya diambil dari Sisa Pre-Order.\n\nKlik OK untuk mengembalikan ${item.jumlah} kalender ke Sisa Pre-Order.\nKlik Batal untuk hapus tanpa mengembalikan.`
-    );
-  }
-
-  try {
-    const res = await api('/api/admin/delete-item', 'POST', { id, kembalikan_sisa: kembalikanSisa }, true);
-    if (res.restored) {
-      toast(`Tujuan dihapus • ${res.restored_qty} pcs dikembalikan ke ${res.pool_name || 'Pre-Order'} (kini: ${res.sisa_after}).`);
-    } else {
-      toast('Tujuan dihapus.');
-    }
-    await loadState();
-  } catch (e) { toast(e.message, 'err'); }
-}
-
-async function forceRelease(id) {
-  if (!confirm('Lepas paksa rute ini dari pemegang awal & seluruh tim bantuan?')) return;
-  try {
-    await api('/api/admin/force-release', 'POST', { id }, true);
-    toast('Rute dan seluruh perangkat yang terikat berhasil dilepas.');
-    await loadState();
-  } catch (e) { toast(e.message, 'err'); }
-}
-
-async function deletePlot(id) {
-  if (!confirm('Hapus plotingan beserta seluruh daftar tujuannya?')) return;
-  try {
-    await api('/api/admin/delete-plotting', 'POST', { id }, true);
-    toast('Plotingan dihapus.');
-    await loadState();
-  } catch (e) { toast(e.message, 'err'); }
-}
-
-async function toggleMulti(id, val) {
-  try {
-    await api('/api/admin/toggle-multi', 'POST', { id, allow_multi: val === 1 }, true);
-    toast('Status ACC Multi-Rute diperbarui.');
-    await loadState();
-  } catch (e) { toast(e.message, 'err'); }
-}
-
-async function deleteCourier(id) {
-  if (!confirm('Hapus nama pengantar ini? Namanya juga akan otomatis dicabut dari PJ Rekomendasi di semua plotingan.')) return;
-  try {
-    await api('/api/admin/delete-courier', 'POST', { id }, true);
-    toast('Pengantar dihapus dan daftar rekomendasi diperbarui.');
-    await loadState();
-  } catch (e) { toast(e.message, 'err'); }
-}
-
-function downloadCsv(filename, rows) {
-  const csv = rows.map(r => r.map(v => `"${String(v ?? '').replace(/"/g, '""')}"`).join(',')).join('\n');
-  const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
-  const a = document.createElement('a');
-  a.href = URL.createObjectURL(blob);
-  a.download = filename;
-  a.click();
-}
-
-function exportRecapCsv() {
-  const rows = [['Plotingan', 'Tim Utama', 'Tim Bantuan', 'Kendaraan', 'Tarif', 'Status', 'Jam Ambil', 'Jam Selesai']];
-  for (const p of state.plottings) {
-    rows.push([
-      p.nama_rute,
-      [p.petugas, p.petugas_2, p.petugas_3].filter(Boolean).join(' / '),
-      formatHelpersText(p),
-      p.kendaraan || '',
-      p.tarif_snapshot || 0,
-      p.status,
-      p.waktu_ambil || '',
-      p.waktu_selesai || ''
-    ]);
-  }
-  downloadCsv('rekap-plotingan-kalender.csv', rows);
-}
-
-function exportItemsCsv() {
-  const rows = [['Plotingan', 'Jenis', 'Nama Tujuan', 'Area', 'No WA', 'Jumlah', 'Status', 'Dari Sisa', 'Catatan', 'Oleh', 'Kendaraan', 'Waktu Update']];
-  for (const i of state.items) {
-    const pName = state.plottings.find(p => p.id === i.plotting_id)?.nama_rute || '';
-    rows.push([
-      pName,
-      i.jenis || '',
-      i.nama || '',
-      i.area || '',
-      i.no_wa || '',
-      i.jumlah || 1,
-      i.status || '',
-      Number(i.dari_sisa) === 1 ? 'Ya' : 'Tidak',
-      i.catatan || '',
-      i.petugas_nama || '',
-      i.kendaraan_nama || '',
-      i.waktu_update || ''
-    ]);
-  }
-  downloadCsv('rincian-tujuan-kalender.csv', rows);
-}
-
-// ===== EVENT LISTENERS =====
-$('btnViewDash').onclick = () => {
-  saveSession({ mode: 'viewer', actors: [], kendaraan: '' });
-  window.location.href = '/app.html?tab=dashboard';
-};
-
-$('btnToggleKoor').onclick = () => showKoorView($('secKoor').classList.contains('hidden'));
-$('btnBackMasuk').onclick = () => showKoorView(false);
-$('btnRefreshMasuk').onclick = loadState;
-$('btnKoorRefresh').onclick = loadState;
-
-['selP1', 'selP2', 'selP3'].forEach(id => {
-  $(id).onchange = () => loadState();
-});
-
-$('btnPinOk').onclick = async () => {
-  const pin = $('inpPin').value.trim();
-  if (!pin) return toast('Masukkan PIN.', 'err');
-  adminPin = pin;
-  try {
-    await api('/api/admin/verify', 'POST', {}, true);
-    sessionStorage.setItem('kalender_admin_pin', pin);
-    $('koorLogin').classList.add('hidden');
-    $('koorPanel').classList.remove('hidden');
-    await loadState();
-  } catch (e) {
-    adminPin = '';
-    toast(e.message, 'err');
-  }
-};
-
-$('btnKoorLogout').onclick = () => {
-  adminPin = '';
-  sessionStorage.removeItem('kalender_admin_pin');
-  $('koorPanel').classList.add('hidden');
-  $('koorLogin').classList.remove('hidden');
-  $('inpPin').value = '';
-  showKoorView(false);
-};
-
-document.querySelectorAll('[data-ktab]').forEach(btn => {
-  btn.onclick = () => {
-    activeKTab = btn.dataset.ktab;
-    document.querySelectorAll('[data-ktab]').forEach(b => b.classList.toggle('active', b === btn));
-    ['req', 'items', 'santri', 'logs', 'plots', 'couriers', 'csv', 'tarif'].forEach(k => {
-      $('ktab-' + k).classList.toggle('hidden', k !== activeKTab);
-    });
-    if (activeKTab === 'santri' && adminPin) loadSantri(santriCat, false);
-    if (activeKTab === 'logs' && adminPin) loadKoorLogs();
+document.querySelectorAll('[data-rf]').forEach(b => {
+  b.onclick = () => {
+    ruteFilter = b.dataset.rf;
+    document.querySelectorAll('[data-rf]').forEach(x => x.classList.toggle('active', x === b));
+    renderRute();
   };
 });
 
-$('kAddNama').oninput = updateDupWarn;
-$('kAddPlot').onchange = updateDupWarn;
-$('kAddJml').oninput = updateAddSisaUI;
-$('kSearchItem').oninput = renderKoor;
-$('kFilterPlot').onchange = renderKoor;
-
-$('btnKAddItem').onclick = async () => {
-  try {
-    const res = await api('/api/admin/add-item', 'POST', {
-      plotting_id: Number($('kAddPlot').value),
-      jenis: $('kAddJenis').value,
-      nama: $('kAddNama').value,
-      area: $('kAddArea').value,
-      no_wa: $('kAddWa').value,
-      jumlah: Number($('kAddJml').value || 1),
-      catatan: $('kAddCatatan').value,
-      potong_sisa: $('kAddPotongSisa').checked
-    }, true);
-    $('kAddNama').value = ''; $('kAddArea').value = ''; $('kAddWa').value = ''; $('kAddCatatan').value = ''; $('kAddJml').value = '1';
-    $('kDupWarn').classList.add('hidden');
-    if (res.deducted) {
-      toast(`Tujuan ditambahkan • Sisa ${res.pool_name}: ${res.sisa_before} → ${res.sisa_after} kalender.`);
-    } else {
-      toast('Tujuan berhasil ditambahkan.');
-    }
-    await loadState();
-  } catch (e) { toast(e.message, 'err'); }
-};
-
-$('btnKCreatePlot').onclick = async () => {
-  try {
-    await api('/api/admin/create-plotting', 'POST', {
-      nama_rute: $('kNewPlotName').value,
-      area: $('kNewPlotArea').value,
-      pj_rekomendasi: $('kNewPlotPj').value
-    }, true);
-    $('kNewPlotName').value = ''; $('kNewPlotArea').value = ''; $('kNewPlotPj').value = '';
-    toast('Plotingan baru dibuat.');
-    await loadState();
-  } catch (e) { toast(e.message, 'err'); }
-};
-
-$('btnEpCancel').onclick = () => $('editPlotModal').classList.add('hidden');
-$('btnEpSave').onclick = async () => {
-  try {
-    await api('/api/admin/edit-plotting', 'POST', {
-      id: Number($('epId').value),
-      nama_rute: $('epNama').value,
-      area: $('epArea').value,
-      pj_rekomendasi: $('epPj').value
-    }, true);
-    $('editPlotModal').classList.add('hidden');
-    toast('Plotingan diperbarui.');
-    await loadState();
-  } catch (e) { toast(e.message, 'err'); }
-};
-
-$('btnKImportCouriers').onclick = async () => {
-  try {
-    const r = await api('/api/admin/import-couriers', 'POST', { text: $('kCourierText').value }, true);
-    $('kCourierText').value = '';
-    toast(`${r.added} nama pengantar baru ditambahkan.`);
-    await loadState();
-  } catch (e) { toast(e.message, 'err'); }
-};
-
-$('kCsvFile').onchange = async e => {
-  const file = e.target.files?.[0];
-  if (!file) return;
-  $('kCsvText').value = await file.text();
-};
-
-$('btnKImportCsv').onclick = async () => {
-  try {
-    const r = await api('/api/admin/import-csv', 'POST', { text: $('kCsvText').value }, true);
-    $('kCsvText').value = ''; $('kCsvFile').value = '';
-    toast(`Berhasil import ${r.imported} tujuan (${r.createdPlots} plotingan baru).`);
-    await loadState();
-  } catch (e) { toast(e.message, 'err'); }
-};
-
-$('btnKResetData').onclick = async () => {
-  if (!confirm('Hapus SEMUA plotingan, daftar tujuan, dan antrean pengajuan? (Nama pengantar & tarif tetap aman.)')) return;
-  const typed = prompt('Ketik kata RESET (huruf besar) untuk mengonfirmasi:');
-  if (typed !== 'RESET') {
-    toast('Reset dibatalkan.', 'err');
-    return;
-  }
-  try {
-    await api('/api/admin/reset-data', 'POST', { confirm: 'RESET' }, true);
-    toast('Semua data plotingan & tujuan berhasil dibersihkan. Silakan impor CSV baru.');
-    await loadState();
-  } catch (e) { toast(e.message, 'err'); }
-};
-
-$('btnSaveTarif').onclick = async () => {
-  try {
-    await api('/api/admin/settings', 'POST', {
-      tarif_motor: Number($('tMotor').value || 0),
-      tarif_mobil: Number($('tMobil').value || 0),
-      tarif_ikut: Number($('tIkut').value || 0)
-    }, true);
-    toast('Tarif transport disimpan.');
-    await loadState();
-  } catch (e) { toast(e.message, 'err'); }
-};
-
-$('btnExportCsv').onclick = exportRecapCsv;
-$('btnExportItemsCsv').onclick = exportItemsCsv;
-
-$('btnEdCancel').onclick = () => $('editModal').classList.add('hidden');
-$('btnEdSave').onclick = async () => {
-  try {
-    const res = await api('/api/admin/edit-item', 'POST', {
-      id: Number($('edId').value),
-      jenis: $('edJenis').value,
-      nama: $('edNama').value,
-      area: $('edArea').value,
-      no_wa: $('edWa').value,
-      jumlah: Number($('edJml').value || 1),
-      catatan: $('edCatatan').value
-    }, true);
-    $('editModal').classList.add('hidden');
-    toast(res.sisa_diff_note ? `Tujuan diperbarui. ${res.sisa_diff_note}` : 'Tujuan diperbarui.');
-    await loadState();
-  } catch (e) { toast(e.message, 'err'); }
-};
-
-$('btnPkCancel').onclick = () => $('pickedModal').classList.add('hidden');
-$('btnPkSave').onclick = async () => {
-  try {
-    const res = await api('/api/admin/mark-picked-up', 'POST', {
-      id: Number($('pkId').value),
-      qty: Number($('pkQty').value),
-      catatan: $('pkNote').value.trim() || 'Diambil sendiri'
-    }, true);
-    $('pickedModal').classList.add('hidden');
-    if (res.split) {
-      toast(`Berhasil diambil ${res.taken} pcs (Terkirim). Sisa baris asli: ${res.remaining} pcs.`);
-    } else if (res.auto_finished) {
-      toast('Ditandai Diambil Sendiri & plotingan otomatis Selesai!');
-    } else {
-      toast('Ditandai Diambil Sendiri dan sudah sinkron ke rute.');
-    }
-    await loadState();
-  } catch (e) { toast(e.message, 'err'); }
-};
-
-// ===== DATA SANTRI DI PANEL KOORDINATOR (SINKRON /api/pickups) =====
-let santriCat = 'santri_putra';
-const santriCache = {};
-
-async function loketApi(url, method = 'GET', body = null) {
-  const headers = { 'Content-Type': 'application/json' };
-  if (adminPin) headers['X-Loket-Pin'] = adminPin;
-  const res = await fetch(url, {
-    method,
-    headers,
-    body: body ? JSON.stringify(body) : null
-  });
-  const data = await res.json().catch(() => ({ ok: false, error: 'Respon server tidak valid.' }));
-  if (!res.ok || data.ok === false) throw new Error(data.error || 'Terjadi kesalahan.');
-  return data;
-}
-
-async function loadSantri(cat = santriCat, force = false) {
-  if (!adminPin) return;
-  if (!force && santriCache[cat]) {
-    renderSantri();
-    return;
-  }
-  $('sTableBody').innerHTML = `<tr><td colspan="4" class="muted">Memuat data ${cat === 'santri_putra' ? 'Santri Putra' : 'Santri Putri'}...</td></tr>`;
-  try {
-    const data = await loketApi('/api/pickups?kategori=' + encodeURIComponent(cat));
-    santriCache[cat] = Array.isArray(data.items) ? data.items : [];
-    renderSantri();
-  } catch (e) {
-    $('sTableBody').innerHTML = `<tr><td colspan="4" class="muted" style="color:var(--bad);">${esc(e.message)}</td></tr>`;
-  }
-}
-
-function renderSantri() {
-  const label = santriCat === 'santri_putra' ? 'Santri Putra' : 'Santri Putri';
-  $('sClearLabel').textContent = label;
-  document.querySelectorAll('[data-scat]').forEach(b => b.classList.toggle('active', b.dataset.scat === santriCat));
-
-  const items = santriCache[santriCat] || [];
-  let totalPcs = 0, donePcs = 0, unpaidCnt = 0;
-  for (const it of items) {
-    const j = Math.max(1, Number(it.jumlah) || 3);
-    totalPcs += j;
-    donePcs += Math.min(j, Math.max(0, Number(it.qty_diambil) || (it.status === 'diambil' ? j : 0)));
-    if (it.payment_status === 'belum_lunas') unpaidCnt++;
-  }
-  $('sKpiOrang').textContent = items.length;
-  $('sKpiPcs').textContent = totalPcs;
-  $('sKpiDone').textContent = donePcs;
-  $('sKpiUnpaid').textContent = unpaidCnt;
-
-  const kamarSel = $('sFilterKamar');
-  const prevKamar = kamarSel.value;
-  const kamars = [...new Set(items.map(i => String(i.kelompok || '').trim()).filter(Boolean))].sort((a, b) => a.localeCompare(b, 'id'));
-  kamarSel.innerHTML = `<option value="">Semua Kamar</option>` + kamars.map(k => `<option value="${esc(k)}">${esc(k)}</option>`).join('');
-  if (kamars.includes(prevKamar)) kamarSel.value = prevKamar;
-
-  const q = norm($('sSearch').value);
-  const fKamar = kamarSel.value;
-  const fAmbil = $('sFilterAmbil').value;
-  const fBayar = $('sFilterBayar').value;
-
-  const rows = items.filter(it => {
-    if (fKamar && String(it.kelompok || '').trim() !== fKamar) return false;
-    if (fAmbil === 'belum' && it.status === 'diambil') return false;
-    if (fAmbil === 'diambil' && it.status !== 'diambil') return false;
-    if (fBayar !== 'all' && it.payment_status !== fBayar) return false;
-    if (q && !norm((it.nama || '') + ' ' + (it.kelompok || '') + ' ' + (it.catatan || '')).includes(q)) return false;
-    return true;
-  });
-
-  const maxShow = 200;
-  let htmlRows = rows.slice(0, maxShow).map(it => {
-    const isDone = it.status === 'diambil';
-    const isUnpaid = it.payment_status === 'belum_lunas';
-    return `
-      <tr>
-        <td><b>${esc(it.nama)}</b><div class="muted">${esc(it.kelompok || '-')}</div>${it.catatan ? `<div class="muted">${esc(it.catatan)}</div>` : ''}</td>
-        <td><b>${Number(it.jumlah || 3)}</b></td>
-        <td>
-          <span class="badge ${isUnpaid ? 'b-warn' : 'b-selesai'}">${isUnpaid ? 'Belum Lunas' : 'Lunas'}</span><br/>
-          <span class="badge ${isDone ? 'b-selesai' : 'b-tersedia'}" style="margin-top:3px;">${isDone ? 'Diambil' : 'Belum'}</span>
-        </td>
-        <td>
-          <div class="row-actions">
-            <button class="btn ${isDone ? 'btn-ghost' : 'btn-ok'} btn-sm" type="button" data-smark="${it.id}" data-sact="${isDone ? 'batal' : 'ambil'}">${isDone ? 'Batal' : 'Ceklis'}</button>
-            <button class="btn btn-ghost btn-sm" type="button" data-sedit="${it.id}">Edit</button>
-            <button class="btn btn-danger btn-sm" type="button" data-sdel="${it.id}">Hapus</button>
-          </div>
-        </td>
-      </tr>
-    `;
-  }).join('');
-
-  if (!rows.length) {
-    htmlRows = `<tr><td colspan="4" class="muted">Belum ada data santri yang cocok.</td></tr>`;
-  } else if (rows.length > maxShow) {
-    htmlRows += `<tr><td colspan="4" class="muted">Menampilkan ${maxShow} dari ${rows.length} santri. Gunakan pencarian/filter kamar.</td></tr>`;
-  }
-  $('sTableBody').innerHTML = htmlRows;
-
-  $('sTableBody').querySelectorAll('[data-smark]').forEach(b => {
-    b.onclick = () => toggleSantriMark(Number(b.dataset.smark), b.dataset.sact);
-  });
-  $('sTableBody').querySelectorAll('[data-sedit]').forEach(b => {
-    b.onclick = () => openEditSantri(Number(b.dataset.sedit));
-  });
-  $('sTableBody').querySelectorAll('[data-sdel]').forEach(b => {
-    b.onclick = () => deleteSantri(Number(b.dataset.sdel));
-  });
-}
-
-async function toggleSantriMark(id, action) {
-  const it = (santriCache[santriCat] || []).find(x => x.id === id);
-  if (!it) return;
-  if (action === 'ambil' && it.payment_status === 'belum_lunas') {
-    if (!confirm(`Peringatan: "${it.nama}" masih Belum Lunas. Tetap tandai sudah diambil?`)) return;
-  }
-  if (action === 'batal' && !confirm(`Batalkan status diambil untuk "${it.nama}"?`)) return;
-  try {
-    const res = await loketApi('/api/pickups/mark', 'POST', {
-      id,
-      action,
-      expected_qty_diambil: Number(it.qty_diambil || 0),
-      petugas: 'Koordinator'
-    });
-    const list = santriCache[santriCat] || [];
-    const idx = list.findIndex(x => x.id === id);
-    if (idx >= 0 && res.item) list[idx] = res.item;
-    renderSantri();
-    toast(action === 'ambil' ? `Ditandai diambil: ${it.nama}` : `Dibatalkan: ${it.nama}`);
-    await loadState();
-  } catch (e) { toast(e.message, 'err'); }
-}
-
-function openEditSantri(id) {
-  const it = (santriCache[santriCat] || []).find(x => x.id === id);
-  if (!it) return;
-  $('esId').value = it.id;
-  $('esNama').value = it.nama || '';
-  $('esKamar').value = it.kelompok || '';
-  $('esJumlah').value = String(it.jumlah || 3);
-  $('esPay').value = it.payment_status === 'lunas' ? 'lunas' : 'belum_lunas';
-  $('esCatatan').value = it.catatan || '';
-  $('editSantriModal').classList.remove('hidden');
-}
-
-async function deleteSantri(id) {
-  const it = (santriCache[santriCat] || []).find(x => x.id === id);
-  if (!it) return;
-  if (!confirm(`Hapus santri "${it.nama}" (${it.jumlah || 3} pcs)?`)) return;
-  try {
-    await loketApi('/api/pickups/delete', 'POST', { id });
-    santriCache[santriCat] = (santriCache[santriCat] || []).filter(x => x.id !== id);
-    renderSantri();
-    toast('Data santri dihapus.');
-    await loadState();
-  } catch (e) { toast(e.message, 'err'); }
-}
-
-document.querySelectorAll('[data-scat]').forEach(btn => {
-  btn.onclick = () => {
-    santriCat = btn.dataset.scat;
-    loadSantri(santriCat, false);
+document.querySelectorAll('[data-df]').forEach(b => {
+  b.onclick = () => {
+    dashFilter = b.dataset.df;
+    document.querySelectorAll('[data-df]').forEach(x => x.classList.toggle('active', x === b));
+    renderDashboard();
   };
 });
 
-$('btnSRefresh').onclick = () => loadSantri(santriCat, true);
-$('sSearch').oninput = renderSantri;
-$('sFilterKamar').onchange = renderSantri;
-$('sFilterAmbil').onchange = renderSantri;
-$('sFilterBayar').onchange = renderSantri;
-
-$('sCsvFile').onchange = async e => {
-  const file = e.target.files?.[0];
-  if (!file) return;
-  $('sCsvText').value = await file.text();
+$('btnDlCancel').onclick = () => $('deliverModal').classList.add('hidden');
+$('btnDlSave').onclick = () => {
+  const id = Number($('dlId').value);
+  const rem = Number($('dlRem').value);
+  const qty = Number($('dlQty').value);
+  const note = $('dlNote').value.trim();
+  updateItem(id, 'terkirim', note, qty, rem);
 };
 
-$('btnSImportCsv').onclick = async () => {
-  const text = $('sCsvText').value.trim();
-  if (!text) return toast('Upload file CSV atau tempel data santri terlebih dahulu.', 'err');
-  $('btnSImportCsv').disabled = true;
+$('tabReqTransfer').onclick = () => setReqMode('transfer');
+$('tabReqNew').onclick = () => setReqMode('new');
+$('rqTransferSearch').oninput = renderTransferCandidates;
+$('rqNama').oninput = checkReqDup;
+$('btnRqCancel').onclick = () => $('reqModal').classList.add('hidden');
+$('btnRqSend').onclick = async () => {
   try {
-    const r = await loketApi('/api/pickups/import-csv', 'POST', { kategori: santriCat, text });
-    $('sCsvText').value = ''; $('sCsvFile').value = '';
-    const skipTxt = r.skipped_duplicates > 0 ? ` (${r.skipped_duplicates} duplikat dilewati)` : '';
-    toast(`Berhasil impor ${r.imported} santri (${r.added_qty} pcs)${skipTxt}.`);
-    await loadSantri(santriCat, true);
-    await loadState();
-  } catch (e) {
-    toast(e.message, 'err');
-  } finally {
-    $('btnSImportCsv').disabled = false;
-  }
-};
-
-$('btnSAdd').onclick = async () => {
-  const nama = $('sAddNama').value.trim();
-  if (!nama) return toast('Nama santri wajib diisi.', 'err');
-  try {
-    await loketApi('/api/pickups/add', 'POST', {
-      kategori: santriCat,
-      nama,
-      kelompok: $('sAddKamar').value.trim(),
-      jumlah: Number($('sAddJml').value || 3),
-      payment_status: $('sAddPay').value,
-      catatan: $('sAddCatatan').value.trim()
+    await api('/api/request-item', 'POST', {
+      plotting_id: activePlotId,
+      device_token: getDeviceToken(),
+      actor_names: session.actors || [],
+      jenis: $('rqJenis').value,
+      nama: $('rqNama').value,
+      area: $('rqArea').value,
+      no_wa: $('rqWa').value,
+      jumlah: Number($('rqJml').value || 1),
+      catatan: $('rqCatatan').value
     });
-    $('sAddNama').value = ''; $('sAddKamar').value = ''; $('sAddJml').value = '3'; $('sAddPay').value = 'belum_lunas'; $('sAddCatatan').value = '';
-    toast('Santri berhasil ditambahkan.');
-    await loadSantri(santriCat, true);
+    $('reqModal').classList.add('hidden');
+    toast('Pengajuan alamat baru dikirim! Menunggu ACC Koordinator.');
     await loadState();
   } catch (e) { toast(e.message, 'err'); }
 };
 
-$('btnEsCancel').onclick = () => $('editSantriModal').classList.add('hidden');
-$('btnEsSave').onclick = async () => {
-  try {
-    const res = await loketApi('/api/pickups/edit', 'POST', {
-      id: Number($('esId').value),
-      nama: $('esNama').value.trim(),
-      kelompok: $('esKamar').value.trim(),
-      jumlah: Math.max(1, Number($('esJumlah').value || 3)),
-      payment_status: $('esPay').value,
-      catatan: $('esCatatan').value.trim()
-    });
-    const list = santriCache[santriCat] || [];
-    const idx = list.findIndex(x => x.id === Number($('esId').value));
-    if (idx >= 0 && res.item) list[idx] = res.item;
-    $('editSantriModal').classList.add('hidden');
-    renderSantri();
-    toast('Data santri diperbarui.');
-    await loadState();
-  } catch (e) { toast(e.message, 'err'); }
+$('btnThanksCopy').onclick = () => copyWaText(lastWaSummary);
+$('btnThanksOk').onclick = async () => {
+  $('thanksModal').classList.add('hidden');
+  switchTab('dashboard');
+  await loadState();
 };
 
-$('btnSClear').onclick = async () => {
-  const label = santriCat === 'santri_putra' ? 'Santri Putra' : 'Santri Putri';
-  if (!confirm(`Hapus SEMUA data pada tab "${label}"?`)) return;
-  const typed = prompt(`Ketik kata HAPUS (huruf besar) untuk menghapus seluruh data "${label}":`);
-  if (typed !== 'HAPUS') return toast('Dibatalkan.', 'err');
-  try {
-    const r = await loketApi('/api/pickups/clear-category', 'POST', { kategori: santriCat, confirm: 'HAPUS' });
-    delete santriCache[santriCat];
-    toast(`Tab ${label} dibersihkan (${r.deleted} data dihapus).`);
-    await loadSantri(santriCat, true);
-    await loadState();
-  } catch (e) { toast(e.message, 'err'); }
-};
-
-// ===== RIWAYAT LOKET DI PANEL KOORDINATOR =====
-let lastKoorLogs = [];
-const KLOG_CAT_MAP = {
-  santri_putra: 'Santri Putra',
-  santri_putri: 'Santri Putri',
-  smp: 'SMP',
-  po: 'PO',
-  sisa_bebas: 'Sisa Bebas'
-};
-const KLOG_AKSI_MAP = {
-  ambil: ['Ambil', 'b-selesai'],
-  sebagian: ['Sebagian', 'b-warn'],
-  batal: ['Batal', 'b-tunda'],
-  tambah: ['Tambah', 'b-tersedia'],
-  edit: ['Edit', 'b-tersedia'],
-  hapus: ['Hapus', 'b-tunda'],
-  hapus_massal: ['Reset', 'b-tunda']
-};
-
-async function loadKoorLogs() {
-  if (!adminPin) return;
-  $('klTableBody').innerHTML = `<tr><td colspan="5" class="muted">Memuat riwayat loket...</td></tr>`;
-  try {
-    const params = new URLSearchParams();
-    params.set('limit', '500');
-    if ($('klTanggal').value) params.set('tanggal', $('klTanggal').value);
-    if ($('klPetugas').value) params.set('petugas', $('klPetugas').value);
-    if ($('klKategori').value) params.set('kategori', $('klKategori').value);
-    if ($('klAksi').value) params.set('aksi', $('klAksi').value);
-    if ($('klSearch').value.trim()) params.set('q', $('klSearch').value.trim());
-
-    const data = await loketApi('/api/pickups/logs?' + params.toString());
-    const pSel = $('klPetugas');
-    const prevP = pSel.value;
-    const plist = Array.isArray(data.petugas_list) ? data.petugas_list : [];
-    pSel.innerHTML = `<option value="">Semua Petugas</option>` + plist.map(p => `<option value="${esc(p)}">${esc(p)}</option>`).join('');
-    if (plist.includes(prevP)) pSel.value = prevP;
-
-    lastKoorLogs = Array.isArray(data.logs) ? data.logs : [];
-    if (!lastKoorLogs.length) {
-      $('klTableBody').innerHTML = `<tr><td colspan="5" class="muted">Belum ada riwayat sesuai filter.</td></tr>`;
-      return;
-    }
-    $('klTableBody').innerHTML = lastKoorLogs.map(l => {
-      const [aksiLbl, aksiCls] = KLOG_AKSI_MAP[l.aksi] || [l.aksi, 'b-tersedia'];
-      const payBadge = l.payment_status === 'belum_lunas'
-        ? ` <span class="badge b-warn">Belum Lunas</span>`
-        : (l.payment_status === 'lunas' ? ` <span class="badge b-selesai">Lunas</span>` : '');
-      return `
-        <tr>
-          <td class="muted">${esc(l.waktu_wib || '-')}</td>
-          <td><b>${esc(l.petugas || '-')}</b><div class="muted">${l.role === 'admin' ? 'Koordinator' : 'Loket'}</div></td>
-          <td><span class="badge ${aksiCls}">${esc(aksiLbl)}</span></td>
-          <td><b>${esc(l.nama || '-')}</b><div class="muted">${esc(KLOG_CAT_MAP[l.kategori] || l.kategori || '-')}${l.kelompok ? ' • ' + esc(l.kelompok) : ''}</div>${l.catatan ? `<div class="muted">${esc(l.catatan)}</div>` : ''}</td>
-          <td><b>${Number(l.qty || 0)} pcs</b>${payBadge}</td>
-        </tr>
-      `;
-    }).join('');
-  } catch (e) {
-    $('klTableBody').innerHTML = `<tr><td colspan="5" class="muted" style="color:var(--bad);">${esc(e.message)}</td></tr>`;
-  }
+function startPolling() {
+  clearInterval(pollTimer);
+  pollTimer = setInterval(() => {
+    if (document.hidden) return;
+    const modalOpen = !$('reqModal').classList.contains('hidden') || !$('thanksModal').classList.contains('hidden') || !$('deliverModal').classList.contains('hidden');
+    const typing = ['INPUT', 'TEXTAREA', 'SELECT'].includes(document.activeElement?.tagName);
+    if (!modalOpen && !typing) loadState(true);
+  }, 30000);
 }
 
-$('btnKLogsRefresh').onclick = loadKoorLogs;
-$('klTanggal').onchange = loadKoorLogs;
-$('klPetugas').onchange = loadKoorLogs;
-$('klKategori').onchange = loadKoorLogs;
-$('klAksi').onchange = loadKoorLogs;
-$('klSearch').oninput = () => { clearTimeout(window._klT); window._klT = setTimeout(loadKoorLogs, 250); };
-$('btnKLogsExport').onclick = () => {
-  const rows = [['Waktu WIB', 'Petugas', 'Peran', 'Aksi', 'Kategori', 'Nama', 'Kamar/Kelompok', 'Jumlah', 'Status Bayar', 'Catatan']];
-  for (const l of lastKoorLogs) {
-    rows.push([
-      l.waktu_wib || '',
-      l.petugas || '',
-      l.role === 'admin' ? 'Koordinator' : 'Loket',
-      l.aksi || '',
-      KLOG_CAT_MAP[l.kategori] || l.kategori || '',
-      l.nama || '',
-      l.kelompok || '',
-      l.qty || 0,
-      l.payment_status || '',
-      l.catatan || ''
-    ]);
-  }
-  downloadCsv('riwayat-loket-kalender.csv', rows);
-};
-
-loadState().catch(e => toast(e.message, 'err'));
+renderSessionHeader();
+switchTab(activeTab);
+loadState().then(startPolling);
 </script>
 </body>
 </html>
