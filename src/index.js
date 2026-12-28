@@ -243,7 +243,6 @@ export default {
           return json({ ok: false, error: 'Plotingan ini sedang diantar tim lain.' }, 409);
         }
 
-        // Cek apakah pengantar sudah punya rute aktif tanpa ACC Multi-Rute
         const activePlotsRes = await env.DB.prepare(
           `SELECT id, nama_rute, petugas, petugas_2, petugas_3 FROM plottings WHERE status = 'dalam_pengiriman'`
         ).all();
@@ -342,7 +341,7 @@ export default {
         return json({ ok: true, waktu_update: ts, ...autoInfo });
       }
 
-      // POST /api/finish-route (manual Akhiri Sementara / Akhiri Pengiriman)
+      // POST /api/finish-route
       if (req.method === 'POST' && path === '/api/finish-route') {
         const body = await req.json();
         const plotId = Number(body.plotting_id);
@@ -386,7 +385,7 @@ export default {
         });
       }
 
-      // POST /api/request-item (pengantar ajukan tujuan tambahan -> ACC Koordinator)
+      // POST /api/request-item
       if (req.method === 'POST' && path === '/api/request-item') {
         const body = await req.json();
         const plotId = Number(body.plotting_id);
@@ -421,7 +420,7 @@ export default {
         return json({ ok: true, created_at: ts });
       }
 
-      // POST /api/cancel-request (pengantar batalkan pengajuan pending miliknya)
+      // POST /api/cancel-request
       if (req.method === 'POST' && path === '/api/cancel-request') {
         const body = await req.json();
         const reqId = Number(body.id);
@@ -453,7 +452,6 @@ export default {
           return json({ ok: true });
         }
 
-        // Settings
         if (req.method === 'POST' && path === '/api/admin/settings') {
           const b = await req.json();
           for (const key of ['tarif_motor', 'tarif_mobil', 'tarif_ikut']) {
@@ -467,7 +465,6 @@ export default {
           return json({ ok: true });
         }
 
-        // Couriers
         if (req.method === 'POST' && path === '/api/admin/import-couriers') {
           const b = await req.json();
           const raw = String(b.text || '');
@@ -497,7 +494,6 @@ export default {
           return json({ ok: true });
         }
 
-        // Plottings
         if (req.method === 'POST' && path === '/api/admin/create-plotting') {
           const b = await req.json();
           const nama = String(b.nama_rute || '').trim();
@@ -531,7 +527,6 @@ export default {
           return json({ ok: true, status: nextStatus });
         }
 
-        // Items CRUD
         if (req.method === 'POST' && path === '/api/admin/add-item') {
           const b = await req.json();
           const plotId = Number(b.plotting_id);
@@ -549,7 +544,6 @@ export default {
              VALUES (?, ?, ?, ?, ?, ?, ?, 'belum', 0, ?)`
           ).bind(plotId, Number(maxRow?.mx || 0) + 1, jenis, nama, area, no_wa, jumlah, catatan).run();
 
-          // Jika plotingan tadinya selesai, buka lagi menjadi belum_tuntas
           await env.DB.prepare(
             `UPDATE plottings SET status = 'belum_tuntas', waktu_selesai = '' WHERE id = ? AND status = 'selesai'`
           ).bind(plotId).run();
@@ -599,26 +593,69 @@ export default {
           return json({ ok: true });
         }
 
-        // Tandai Sudah Diambil Sendiri (sinkron ke plotingan!)
+        // Tandai Sudah Diambil Sendiri / Ambil Sebagian (sinkron ke plotingan!)
         if (req.method === 'POST' && path === '/api/admin/mark-picked-up') {
           const b = await req.json();
           const id = Number(b.id);
           const note = String(b.catatan || 'Diambil sendiri').trim();
           const item = await env.DB.prepare(`SELECT * FROM items WHERE id = ?`).bind(id).first();
           if (!item) return json({ ok: false, error: 'Tujuan tidak ditemukan.' }, 404);
+          if (item.status === 'terkirim') {
+            return json({ ok: false, error: 'Tujuan ini sudah berstatus Terkirim.' }, 409);
+          }
+
+          const currentQty = Math.max(1, Number(item.jumlah || 1));
+          const reqQty = b.qty !== undefined && b.qty !== null && String(b.qty).trim() !== ''
+            ? Math.floor(Number(b.qty))
+            : currentQty;
+
+          if (!Number.isFinite(reqQty) || reqQty < 1 || reqQty > currentQty) {
+            return json({ ok: false, error: `Jumlah diambil harus antara 1 sampai ${currentQty}.` }, 400);
+          }
 
           const ts = nowWIB();
-          await env.DB.prepare(
-            `UPDATE items
-             SET status = 'terkirim', locked = 1, catatan = ?, petugas_nama = 'Diambil Sendiri (Koor)', kendaraan_nama = '-', waktu_update = ?
-             WHERE id = ?`
-          ).bind(note, ts, id).run();
 
-          const autoInfo = await tryAutoFinishPlot(env, item.plotting_id);
-          return json({ ok: true, waktu_update: ts, ...autoInfo });
+          // Pengambilan penuh -> langsung kunci baris asli
+          if (reqQty === currentQty) {
+            await env.DB.prepare(
+              `UPDATE items
+               SET status = 'terkirim', locked = 1, catatan = ?, petugas_nama = 'Diambil Sendiri (Koor)', kendaraan_nama = '-', waktu_update = ?
+               WHERE id = ?`
+            ).bind(note, ts, id).run();
+
+            const autoInfo = await tryAutoFinishPlot(env, item.plotting_id);
+            return json({ ok: true, split: false, taken: reqQty, remaining: 0, waktu_update: ts, ...autoInfo });
+          }
+
+          // Pengambilan sebagian -> potong jumlah baris asli & buat baris riwayat Terkirim baru
+          const remaining = currentQty - reqQty;
+          await env.DB.prepare(
+            `UPDATE items SET jumlah = ? WHERE id = ?`
+          ).bind(remaining, id).run();
+
+          const maxRow = await env.DB.prepare(
+            `SELECT COALESCE(MAX(urutan), 0) AS mx FROM items WHERE plotting_id = ?`
+          ).bind(item.plotting_id).first();
+          const splitName = note ? `${item.nama} — ${note}` : `${item.nama} (Diambil)`;
+
+          await env.DB.prepare(
+            `INSERT INTO items (plotting_id, urutan, jenis, nama, area, no_wa, jumlah, status, locked, catatan, petugas_nama, kendaraan_nama, waktu_update)
+             VALUES (?, ?, ?, ?, ?, ?, ?, 'terkirim', 1, ?, 'Diambil Sendiri (Koor)', '-', ?)`
+          ).bind(
+            item.plotting_id,
+            Number(maxRow?.mx || 0) + 1,
+            item.jenis || 'rumah',
+            splitName,
+            item.area || '',
+            item.no_wa || '',
+            reqQty,
+            note,
+            ts
+          ).run();
+
+          return json({ ok: true, split: true, taken: reqQty, remaining, waktu_update: ts, auto_finished: false });
         }
 
-        // ACC / Tolak Pengajuan Tujuan dari Pengantar
         if (req.method === 'POST' && path === '/api/admin/approve-request') {
           const b = await req.json();
           const reqId = Number(b.id);
@@ -673,7 +710,6 @@ export default {
           return json({ ok: true, ...autoInfo });
         }
 
-        // Import CSV / Paste Excel
         if (req.method === 'POST' && path === '/api/admin/import-csv') {
           const b = await req.json();
           const raw = String(b.text || '').trim();
