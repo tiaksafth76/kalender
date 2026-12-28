@@ -66,7 +66,14 @@
       width: 100%; padding: 11px 12px; border: 1px solid var(--line);
       border-radius: 10px; font-size: 14px; background: #fff; color: var(--ink);
     }
+    input[type="checkbox"] { width: auto; padding: 0; accent-color: var(--brand); cursor: pointer; }
     textarea { min-height: 82px; resize: vertical; font-family: inherit; }
+    .check-row {
+      display: flex; align-items: flex-start; gap: 8px; margin-top: 10px;
+      padding: 9px 11px; border-radius: 10px; background: #f0fdfa; border: 1px solid #99f6e4;
+      font-size: 12.5px; color: var(--ink); cursor: pointer;
+    }
+    .check-row.empty { background: var(--warn-soft); border-color: #fde68a; color: #92400e; }
     .grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
     @media (max-width: 520px) { .grid2 { grid-template-columns: 1fr; } }
     .btn {
@@ -109,6 +116,7 @@
     .b-tunda { background: var(--warn-soft); color: var(--warn); }
     .b-selesai { background: var(--ok-soft); color: var(--ok); }
     .b-pending { background: #f3e8ff; color: #6b21a8; }
+    .b-sisa { background: #fef3c7; color: #92400e; }
     .alert {
       padding: 10px 12px; border-radius: 10px; font-size: 13px; margin-bottom: 12px;
     }
@@ -261,6 +269,12 @@
             </div>
             <label>Catatan (Opsional)</label>
             <input id="kAddCatatan" placeholder="Contoh: Titip di pos ronda" />
+
+            <label id="kAddSisaWrap" class="check-row">
+              <input id="kAddPotongSisa" type="checkbox" checked />
+              <span id="kAddSisaText">Ambil dari Sisa Pre-Order</span>
+            </label>
+
             <div class="bar-top">
               <button id="btnKAddItem" class="btn btn-primary btn-sm" type="button">+ Tambah Tujuan</button>
             </div>
@@ -456,6 +470,47 @@ function isRecommendedForActors(plot, actors) {
   return actors.map(norm).some(a => pjs.includes(a));
 }
 
+function getSisaPool() {
+  const candidates = state.items.filter(i =>
+    i.status === 'belum' &&
+    (norm(i.nama) === 'pre-order' || norm(i.area).includes('sisa'))
+  );
+  candidates.sort((a, b) => {
+    const ap = norm(a.nama) === 'pre-order' ? 0 : 1;
+    const bp = norm(b.nama) === 'pre-order' ? 0 : 1;
+    return ap - bp || (a.id - b.id);
+  });
+  return candidates[0] || null;
+}
+
+function updateAddSisaUI() {
+  const pool = getSisaPool();
+  const qty = Math.max(1, Math.floor(Number($('kAddJml').value || 1)));
+  const chk = $('kAddPotongSisa');
+  const wrap = $('kAddSisaWrap');
+  const txt = $('kAddSisaText');
+
+  if (!pool) {
+    chk.checked = false;
+    chk.disabled = true;
+    wrap.classList.add('empty');
+    txt.innerHTML = `<b>Sisa Pre-Order habis (0).</b> Tambahan ini akan menambah total di atas 1.500.`;
+    return;
+  }
+
+  const sisa = Number(pool.jumlah || 0);
+  if (sisa < qty) {
+    chk.checked = false;
+    chk.disabled = true;
+    wrap.classList.add('empty');
+    txt.innerHTML = `<b>Sisa ${esc(pool.nama)} tidak cukup</b> (tersedia: ${sisa}, butuh: ${qty}).`;
+  } else {
+    chk.disabled = false;
+    wrap.classList.remove('empty');
+    txt.innerHTML = `Ambil dari Sisa <b>${esc(pool.nama)}</b> (tersisa: <b>${sisa}</b> → jadi <b>${sisa - qty}</b>) agar total tetap 1.500`;
+  }
+}
+
 function getDeviceToken() {
   let t = localStorage.getItem('kalender_device_token');
   if (!t) {
@@ -491,7 +546,7 @@ function toast(msg, type = 'ok') {
   el.className = 'alert ' + (type === 'err' ? 'alert-err' : 'alert-ok');
   el.classList.remove('hidden');
   clearTimeout(window.__tt);
-  window.__tt = setTimeout(() => el.classList.add('hidden'), 5000);
+  window.__tt = setTimeout(() => el.classList.add('hidden'), 6000);
 }
 
 async function api(url, method = 'GET', body = null, useAdmin = false) {
@@ -676,6 +731,7 @@ function renderKoor() {
   if (prevAdd) $('kAddPlot').value = prevAdd;
   if (prevFlt) $('kFilterPlot').value = prevFlt;
 
+  const pool = getSisaPool();
   const reqBox = $('reqList');
   if (!pendingReqs.length) {
     reqBox.innerHTML = `<div class="muted">Tidak ada pengajuan tujuan baru yang menunggu ACC.</div>`;
@@ -683,18 +739,28 @@ function renderKoor() {
     reqBox.innerHTML = pendingReqs.map(r => {
       const pName = state.plottings.find(p => p.id === r.plotting_id)?.nama_rute || '-';
       const dup = findDuplicate(r.nama, r.plotting_id);
+      const qty = Math.max(1, Number(r.jumlah || 1));
+      const sisa = pool ? Number(pool.jumlah || 0) : 0;
+      const canDeduct = pool && sisa >= qty;
+      const sisaLabel = canDeduct
+        ? `Ambil dari Sisa <b>${esc(pool.nama)}</b> (${sisa} → <b>${sisa - qty}</b>)`
+        : (pool ? `Sisa <b>${esc(pool.nama)}</b> tidak cukup (${sisa}, butuh ${qty})` : `Sisa Pre-Order habis (0)`);
       return `
         <div class="plot-item">
           <div class="plot-head">
             <div>
               <div class="plot-name">${esc(r.nama)} <span class="badge b-tersedia">${esc(r.jenis)}</span></div>
-              <div class="plot-meta">Plotingan: <b>${esc(pName)}</b> • ${esc(r.area || '-')} • ${r.jumlah} kalender</div>
+              <div class="plot-meta">Plotingan: <b>${esc(pName)}</b> • ${esc(r.area || '-')} • ${qty} kalender</div>
               <div class="plot-meta">Diajukan oleh: <b>${esc(r.requested_by || '-')}</b> • ${esc(r.created_at || '')}</div>
               ${r.catatan ? `<div class="plot-meta">Catatan: ${esc(r.catatan)}</div>` : ''}
               ${dup ? `<div class="dup-warn">Peringatan duplikat: mirip dengan "${esc(dup.nama)}" (${esc(dup.plotName)}).</div>` : ''}
             </div>
             <span class="badge b-pending">Menunggu ACC</span>
           </div>
+          <label class="check-row ${canDeduct ? '' : 'empty'}" style="margin-top:4px;">
+            <input type="checkbox" data-acc-sisa="${r.id}" ${canDeduct ? 'checked' : 'disabled'} />
+            <span>${sisaLabel}</span>
+          </label>
           <div class="row-actions">
             <button class="btn btn-ok btn-sm" type="button" data-acc="${r.id}">ACC & Masuk Rute</button>
             <button class="btn btn-danger btn-sm" type="button" data-rej="${r.id}">Tolak</button>
@@ -705,6 +771,8 @@ function renderKoor() {
     reqBox.querySelectorAll('[data-acc]').forEach(b => b.onclick = () => approveReq(Number(b.dataset.acc)));
     reqBox.querySelectorAll('[data-rej]').forEach(b => b.onclick = () => rejectReq(Number(b.dataset.rej)));
   }
+
+  updateAddSisaUI();
 
   const q = norm($('kSearchItem').value);
   const fPlot = Number($('kFilterPlot').value || 0);
@@ -717,12 +785,13 @@ function renderKoor() {
   $('kItemsBody').innerHTML = filteredItems.map(i => {
     const pName = state.plottings.find(p => p.id === i.plotting_id)?.nama_rute || '-';
     const pickedNote = String(i.petugas_nama || '').includes('Diambil Sendiri') ? ' (Diambil Sendiri)' : '';
+    const dariSisaBadge = Number(i.dari_sisa) === 1 ? ` <span class="badge b-sisa">Dari Sisa</span>` : '';
     const stBadge = i.status === 'terkirim'
       ? `<span class="badge b-selesai">Terkirim${pickedNote}</span>`
       : (i.status === 'tunda' ? `<span class="badge b-tunda">Tunda</span>` : `<span class="badge b-tersedia">Belum</span>`);
     return `
       <tr>
-        <td><b>${esc(i.nama)}</b><div class="muted">${esc(i.jenis)} • ${esc(i.area || '-')} • <b>${i.jumlah} pcs</b></div></td>
+        <td><b>${esc(i.nama)}</b>${dariSisaBadge}<div class="muted">${esc(i.jenis)} • ${esc(i.area || '-')} • <b>${i.jumlah} pcs</b></div></td>
         <td>${esc(pName)}</td>
         <td>${stBadge}${i.catatan ? `<div class="muted">${esc(i.catatan)}</div>` : ''}</td>
         <td>
@@ -844,9 +913,15 @@ function openPickedModal(id) {
 }
 
 async function approveReq(id) {
+  const chk = document.querySelector(`[data-acc-sisa="${id}"]`);
+  const potongSisa = chk ? chk.checked : false;
   try {
-    await api('/api/admin/approve-request', 'POST', { id }, true);
-    toast('Pengajuan di-ACC dan langsung masuk ke rute pengantar.');
+    const res = await api('/api/admin/approve-request', 'POST', { id, potong_sisa: potongSisa }, true);
+    if (res.deducted) {
+      toast(`Pengajuan di-ACC • Sisa ${res.pool_name}: ${res.sisa_before} → ${res.sisa_after} kalender.`);
+    } else {
+      toast('Pengajuan di-ACC dan langsung masuk ke rute pengantar.');
+    }
     await loadState();
   } catch (e) { toast(e.message, 'err'); }
 }
@@ -884,10 +959,24 @@ function openEdit(id) {
 }
 
 async function deleteItem(id) {
-  if (!confirm('Hapus tujuan ini secara permanen?')) return;
+  const item = state.items.find(x => x.id === id);
+  if (!item) return;
+  if (!confirm(`Hapus tujuan "${item.nama}" (${item.jumlah} pcs) secara permanen?`)) return;
+
+  let kembalikanSisa = false;
+  if (Number(item.dari_sisa) === 1) {
+    kembalikanSisa = confirm(
+      `Tujuan ini sebelumnya diambil dari Sisa Pre-Order.\n\nKlik OK untuk mengembalikan ${item.jumlah} kalender ke Sisa Pre-Order.\nKlik Batal untuk hapus tanpa mengembalikan.`
+    );
+  }
+
   try {
-    await api('/api/admin/delete-item', 'POST', { id }, true);
-    toast('Tujuan dihapus.');
+    const res = await api('/api/admin/delete-item', 'POST', { id, kembalikan_sisa: kembalikanSisa }, true);
+    if (res.restored) {
+      toast(`Tujuan dihapus • ${res.restored_qty} pcs dikembalikan ke ${res.pool_name || 'Pre-Order'} (kini: ${res.sisa_after}).`);
+    } else {
+      toast('Tujuan dihapus.');
+    }
     await loadState();
   } catch (e) { toast(e.message, 'err'); }
 }
@@ -953,7 +1042,7 @@ function exportRecapCsv() {
 }
 
 function exportItemsCsv() {
-  const rows = [['Plotingan', 'Jenis', 'Nama Tujuan', 'Area', 'No WA', 'Jumlah', 'Status', 'Catatan', 'Oleh', 'Kendaraan', 'Waktu Update']];
+  const rows = [['Plotingan', 'Jenis', 'Nama Tujuan', 'Area', 'No WA', 'Jumlah', 'Status', 'Dari Sisa', 'Catatan', 'Oleh', 'Kendaraan', 'Waktu Update']];
   for (const i of state.items) {
     const pName = state.plottings.find(p => p.id === i.plotting_id)?.nama_rute || '';
     rows.push([
@@ -964,6 +1053,7 @@ function exportItemsCsv() {
       i.no_wa || '',
       i.jumlah || 1,
       i.status || '',
+      Number(i.dari_sisa) === 1 ? 'Ya' : 'Tidak',
       i.catatan || '',
       i.petugas_nama || '',
       i.kendaraan_nama || '',
@@ -1025,23 +1115,29 @@ document.querySelectorAll('[data-ktab]').forEach(btn => {
 
 $('kAddNama').oninput = updateDupWarn;
 $('kAddPlot').onchange = updateDupWarn;
+$('kAddJml').oninput = updateAddSisaUI;
 $('kSearchItem').oninput = renderKoor;
 $('kFilterPlot').onchange = renderKoor;
 
 $('btnKAddItem').onclick = async () => {
   try {
-    await api('/api/admin/add-item', 'POST', {
+    const res = await api('/api/admin/add-item', 'POST', {
       plotting_id: Number($('kAddPlot').value),
       jenis: $('kAddJenis').value,
       nama: $('kAddNama').value,
       area: $('kAddArea').value,
       no_wa: $('kAddWa').value,
       jumlah: Number($('kAddJml').value || 1),
-      catatan: $('kAddCatatan').value
+      catatan: $('kAddCatatan').value,
+      potong_sisa: $('kAddPotongSisa').checked
     }, true);
     $('kAddNama').value = ''; $('kAddArea').value = ''; $('kAddWa').value = ''; $('kAddCatatan').value = ''; $('kAddJml').value = '1';
     $('kDupWarn').classList.add('hidden');
-    toast('Tujuan berhasil ditambahkan.');
+    if (res.deducted) {
+      toast(`Tujuan ditambahkan • Sisa ${res.pool_name}: ${res.sisa_before} → ${res.sisa_after} kalender.`);
+    } else {
+      toast('Tujuan berhasil ditambahkan.');
+    }
     await loadState();
   } catch (e) { toast(e.message, 'err'); }
 };
@@ -1130,7 +1226,7 @@ $('btnExportItemsCsv').onclick = exportItemsCsv;
 $('btnEdCancel').onclick = () => $('editModal').classList.add('hidden');
 $('btnEdSave').onclick = async () => {
   try {
-    await api('/api/admin/edit-item', 'POST', {
+    const res = await api('/api/admin/edit-item', 'POST', {
       id: Number($('edId').value),
       jenis: $('edJenis').value,
       nama: $('edNama').value,
@@ -1140,7 +1236,7 @@ $('btnEdSave').onclick = async () => {
       catatan: $('edCatatan').value
     }, true);
     $('editModal').classList.add('hidden');
-    toast('Tujuan diperbarui.');
+    toast(res.sisa_diff_note ? `Tujuan diperbarui. ${res.sisa_diff_note}` : 'Tujuan diperbarui.');
     await loadState();
   } catch (e) { toast(e.message, 'err'); }
 };
