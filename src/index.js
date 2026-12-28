@@ -942,9 +942,6 @@ export default {
       }
 
       // POST /api/request-item
-      // - source_item_id > 0 & plotingan asal bebas => LANGSUNG PINDAH (tanpa ACC)
-      // - source_item_id > 0 & plotingan asal sedang diantar => Minta ACC pemegang rute asal (Tim B)
-      // - source_item_id = 0 => Alamat baru, masuk Antrean ACC Koordinator
       if (req.method === 'POST' && path === '/api/request-item') {
         const body = await req.json();
         const plotId = Number(body.plotting_id);
@@ -977,7 +974,6 @@ export default {
           const srcPlot = await env.DB.prepare(`SELECT id, nama_rute, status FROM plottings WHERE id = ?`).bind(src.plotting_id).first();
           if (!srcPlot) return json({ ok: false, error: 'Plotingan asal tidak ditemukan.' }, 404);
 
-          // Jika plotingan B BELUM diambil orang => LANGSUNG PINDAH ATOMIK (tanpa ACC)
           if (srcPlot.status !== 'dalam_pengiriman') {
             const maxRow = await env.DB.prepare(
               `SELECT COALESCE(MAX(urutan), 0) AS mx FROM items WHERE plotting_id = ?`
@@ -1004,7 +1000,6 @@ export default {
             });
           }
 
-          // Jika plotingan B SEDANG DIANTAR => wajib ACC pemegang rute awal Plotingan B
           const dupReq = await env.DB.prepare(
             `SELECT id FROM item_requests WHERE source_item_id = ? AND plotting_id = ? AND status = 'pending' LIMIT 1`
           ).bind(sourceItemId, plotId).first();
@@ -1038,7 +1033,6 @@ export default {
           });
         }
 
-        // Mode Alamat Baru => Antrean ACC Koordinator
         const jenis = norm(body.jenis) === 'lembaga' ? 'lembaga' : 'rumah';
         const nama = String(body.nama || '').trim();
         const area = String(body.area || '').trim();
@@ -1058,7 +1052,7 @@ export default {
         return json({ ok: true, mode: 'new', created_at: ts });
       }
 
-      // POST /api/decide-transfer (HANYA pemegang rute asal / Tim B)
+      // POST /api/decide-transfer
       if (req.method === 'POST' && path === '/api/decide-transfer') {
         const body = await req.json();
         const reqId = Number(body.id);
@@ -1317,6 +1311,61 @@ export default {
         await env.DB.prepare(`DELETE FROM pickup_entries WHERE id = ?`).bind(id).run();
         const sisaInfo = (cur.kategori === 'po' || cur.kategori === 'sisa_bebas') ? await getSisaPoolInfo(env) : null;
         return json({ ok: true, sisa_info: sisaInfo });
+      }
+
+      if (req.method === 'POST' && path === '/api/pickups/import-csv') {
+        const auth = resolveLoketAuth(req, env);
+        if (!auth.ok || auth.role !== 'admin') return json({ ok: false, error: 'Khusus Koordinator.' }, 403);
+        const body = await req.json().catch(() => ({}));
+        const kategori = String(body.kategori || '').trim();
+        const raw = String(body.text || '').trim();
+
+        if (!PICKUP_CATEGORIES.has(kategori)) return json({ ok: false, error: 'Kategori tidak valid.' }, 400);
+        if (!raw) return json({ ok: false, error: 'Data CSV kosong.' }, 400);
+
+        const delimiter = detectDelimiter(raw);
+        const lines = raw.split(/\r?\n/).map(l => l.trim()).filter(Boolean);
+        if (lines.length === 0) return json({ ok: false, error: 'Tidak ada baris data.' }, 400);
+
+        const firstCols = parseCSVLine(lines[0], delimiter).map(norm);
+        const hasHeader = firstCols.some(c => c.includes('nama') || c.includes('santri') || c.includes('kamar') || c.includes('kelas'));
+        const startIdx = hasHeader ? 1 : 0;
+        const now = new Date().toISOString();
+
+        const stmts = [];
+        for (let i = startIdx; i < lines.length; i++) {
+          const cols = parseCSVLine(lines[i], delimiter);
+          const nama = (cols[0] || '').trim();
+          const kelompok = (cols[1] || '').trim();
+          const jumlah = Math.max(1, Math.floor(Number(cols[2] || 1) || 1));
+          const payRaw = norm(cols[3] || 'lunas');
+          const paymentStatus = payRaw.includes('cod')
+            ? 'cod'
+            : payRaw.includes('belum')
+              ? 'belum_lunas'
+              : 'lunas';
+          const catatan = (cols[4] || '').trim();
+          if (!nama) continue;
+
+          stmts.push(
+            env.DB.prepare(
+              `INSERT INTO pickup_entries
+                (parent_item_id, kategori, nama, kelompok, jumlah, qty_diambil, status, payment_status, source, external_ref, catatan, created_at, updated_at)
+               VALUES (0, ?, ?, ?, ?, 0, 'belum', ?, 'csv', '', ?, ?, ?)`
+            ).bind(kategori, nama, kelompok, jumlah, paymentStatus, catatan, now, now)
+          );
+        }
+
+        if (stmts.length === 0) {
+          return json({ ok: false, error: 'Tidak ada baris valid. Format: nama, kamar/kelas, jumlah, status_bayar, catatan' }, 400);
+        }
+
+        for (let i = 0; i < stmts.length; i += 100) {
+          await env.DB.batch(stmts.slice(i, i + 100));
+        }
+
+        const sisaInfo = (kategori === 'po' || kategori === 'sisa_bebas') ? await getSisaPoolInfo(env) : null;
+        return json({ ok: true, imported: stmts.length, sisa_info: sisaInfo });
       }
 
       // ===== ADMIN / KOORDINATOR ROUTES =====
