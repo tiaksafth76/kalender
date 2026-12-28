@@ -326,10 +326,20 @@
 const $ = id => document.getElementById(id);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, m => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[m]));
 const norm = s => String(s || '').trim().toLowerCase();
+const qtyOf = item => Math.max(0, Number(item?.jumlah ?? 0));
 
 function isSisaPoolItem(item) {
   if (!item) return false;
   return norm(item.nama) === 'pre-order' || norm(item.area).includes('sisa');
+}
+
+function isPickedOrLoket(item) {
+  const p = String(item?.petugas_nama || '');
+  return p.includes('Diambil Sendiri') || p === 'Loket Pengambilan';
+}
+
+function pickedBadgeLabel(item) {
+  return String(item?.petugas_nama || '') === 'Loket Pengambilan' ? 'Diambil di Loket' : 'Diambil Sendiri';
 }
 
 function parseWIBToMs(str) {
@@ -410,9 +420,9 @@ function formatHelpersText(plot) {
 
 function buildWaSummary(plot) {
   const remain = state.items.filter(i => i.plotting_id === plot.id && i.status !== 'terkirim');
-  const totalPcs = remain.reduce((s, i) => s + Number(i.jumlah || 1), 0);
+  const totalPcs = remain.reduce((s, i) => s + qtyOf(i), 0);
   const lines = remain.map((i, idx) =>
-    `${idx + 1}. ${i.nama}${i.area ? ' (' + i.area + ')' : ''} - ${i.jumlah} pcs [${i.status === 'tunda' ? 'Tunda' : 'Belum'}]`
+    `${idx + 1}. ${i.nama}${i.area ? ' (' + i.area + ')' : ''} - ${qtyOf(i)} pcs [${i.status === 'tunda' ? 'Tunda' : 'Belum'}]`
   );
   return `Plotingan ${plot.nama_rute} — Sisa ${totalPcs} kalender (${remain.length} tujuan):\n` + lines.join('\n');
 }
@@ -516,8 +526,8 @@ function renderRute() {
   const cTerkirim = itsAll.filter(i => i.status === 'terkirim').length;
   const cTunda = itsAll.filter(i => i.status === 'tunda').length;
   const cBelum = itsAll.filter(i => i.status === 'belum').length;
-  const pcsTotal = itsAll.reduce((s, i) => s + Number(i.jumlah || 1), 0);
-  const pcsDone = itsAll.filter(i => i.status === 'terkirim').reduce((s, i) => s + Number(i.jumlah || 1), 0);
+  const pcsTotal = itsAll.reduce((s, i) => s + qtyOf(i), 0);
+  const pcsDone = itsAll.filter(i => i.status === 'terkirim').reduce((s, i) => s + qtyOf(i), 0);
   const pcsSisa = Math.max(0, pcsTotal - pcsDone);
   const canEdit = plot.is_mine && (plot.is_lead || plot.is_helper);
   const helpersTxt = formatHelpersText(plot);
@@ -662,7 +672,9 @@ function renderRute() {
     const isLembaga = i.jenis === 'lembaga';
     const isDone = i.status === 'terkirim';
     const isTunda = i.status === 'tunda';
-    const isPicked = String(i.petugas_nama || '').includes('Diambil Sendiri');
+    const isPicked = isPickedOrLoket(i);
+    const loketTot = Number(i.loket_total || 0);
+    const loketAmb = Number(i.loket_diambil || 0);
     const waDigits = String(i.no_wa || '').replace(/[^0-9]/g, '');
     const waUrl = waDigits ? `https://wa.me/${waDigits.startsWith('0') ? '62' + waDigits.slice(1) : waDigits}` : '';
     const mapsUrl = isLembaga ? `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(i.nama + ' ' + (i.area || '') + ' ' + (plot.area || ''))}` : '';
@@ -670,26 +682,28 @@ function renderRute() {
     const updMs = parseWIBToMs(i.waktu_update);
     const canCancelDone = canEdit && isDone && !isPicked && updMs > 0 && (serverMs - updMs) <= 5 * 60 * 1000;
     const canCancelTunda = canEdit && isTunda;
+    const itemQty = qtyOf(i);
 
     return `
       <div class="stop ${isDone ? 'done' : ''}">
         <div class="stop-head">
           <div>
             <div class="stop-name">${esc(i.nama)}</div>
-            <div class="meta">${esc(i.area || 'Tanpa keterangan area')} • <b>${i.jumlah} kalender</b></div>
+            <div class="meta">${esc(i.area || 'Tanpa keterangan area')} • <b>${itemQty} kalender</b></div>
+            ${loketTot > 0 ? `<div class="meta" style="color:var(--brand-dark);font-weight:700;">Progres Loket: ${loketAmb}/${loketTot} diambil</div>` : ''}
             ${i.catatan ? `<div class="meta">Catatan: ${esc(i.catatan)}</div>` : ''}
             ${isDone && i.waktu_update ? `<div class="meta">Selesai: ${esc(i.waktu_update)} • ${esc(i.petugas_nama || '-')}</div>` : ''}
           </div>
           <div style="display:flex;flex-direction:column;align-items:flex-end;gap:4px;">
             <span class="badge ${isLembaga ? 'b-lembaga' : 'b-rumah'}">${isLembaga ? 'Lembaga' : 'Rumah'}</span>
-            ${isPicked ? `<span class="badge b-ok">Diambil Sendiri</span>` : (isDone ? `<span class="badge b-ok">Terkirim</span>` : (isTunda ? `<span class="badge b-warn">Tunda</span>` : ''))}
+            ${isPicked ? `<span class="badge b-ok">${pickedBadgeLabel(i)}</span>` : (isDone ? `<span class="badge b-ok">Terkirim</span>` : (isTunda ? `<span class="badge b-warn">Tunda</span>` : ''))}
           </div>
         </div>
         <div class="actions">
           ${mapsUrl ? `<a class="btn btn-ghost btn-sm" href="${mapsUrl}" target="_blank" rel="noopener">Maps</a>` : ''}
           ${waUrl ? `<a class="btn btn-ghost btn-sm" href="${waUrl}" target="_blank" rel="noopener">WA</a>` : ''}
           ${canEdit && !isDone ? `
-            <button class="btn btn-ok btn-sm" type="button" data-upd="${i.id}" data-st="terkirim">Terkirim</button>
+            <button class="btn btn-ok btn-sm" type="button" data-upd="${i.id}" data-st="terkirim" ${itemQty < 1 ? 'disabled' : ''}>Terkirim</button>
             <button class="btn btn-warn btn-sm" type="button" data-upd="${i.id}" data-st="tunda">Tunda</button>
           ` : ''}
           ${canCancelTunda ? `<button class="btn btn-ghost btn-sm" type="button" data-undost="${i.id}">Batal Tunda</button>` : ''}
@@ -761,7 +775,7 @@ async function cancelDelivery(itemId) {
   const item = state.items.find(x => x.id === itemId);
   if (!item) return;
   const label = item.status === 'terkirim'
-    ? `Batalkan status Terkirim untuk "${item.nama}" (${item.jumlah} pcs)?`
+    ? `Batalkan status Terkirim untuk "${item.nama}" (${qtyOf(item)} pcs)?`
     : `Kembalikan "${item.nama}" dari Tunda menjadi Belum?`;
   if (!confirm(label)) return;
   try {
@@ -818,7 +832,7 @@ function renderTransferCandidates() {
     return `
       <div class="transfer-row">
         <div>
-          <b>${esc(i.nama)}</b> (${i.jumlah} pcs)
+          <b>${esc(i.nama)}</b> (${qtyOf(i)} pcs)
           <div class="meta">Asal: <b>${esc(pName)}</b> • ${isBusy ? 'Sedang diantar' : 'Belum diambil'}</div>
         </div>
         <button class="btn ${isBusy ? 'btn-warn' : 'btn-ok'} btn-sm" type="button" data-trf="${i.id}">
@@ -837,7 +851,7 @@ async function sendTransferReq(sourceItemId) {
   if (!item) return;
   const srcPlot = state.plottings.find(p => p.id === item.plotting_id);
   const isBusy = srcPlot?.status === 'dalam_pengiriman';
-  const qty = Math.max(1, Number(item.jumlah || 1));
+  const qty = qtyOf(item);
 
   if (qty > 10) {
     const okLarge = confirm(`Perhatian: tujuan "${item.nama}" berisi ${qty} kalender.\n\nYakin ingin mengambilnya ke rute kamu?`);
@@ -878,7 +892,11 @@ function onClickUpdateItem(itemId, status, remainingCount) {
     return;
   }
 
-  const maxQty = Math.max(1, Number(item.jumlah || 1));
+  const maxQty = qtyOf(item);
+  if (maxQty < 1) {
+    toast('Jumlah tujuan ini 0 pcs sehingga tidak perlu ditandai Terkirim.', 'warn');
+    return;
+  }
   if (maxQty > 1) {
     $('dlId').value = item.id;
     $('dlRem').value = String(remainingCount);
@@ -902,7 +920,7 @@ async function updateItem(itemId, status, catatanInput, qty, remainingCount) {
     catatan = c;
   } else if (status === 'terkirim' && remainingCount === 1) {
     const item = state.items.find(x => x.id === itemId);
-    const maxQty = Math.max(1, Number(item?.jumlah || 1));
+    const maxQty = qtyOf(item);
     if (!qty || qty >= maxQty) {
       const ok = confirm('Ini tujuan terakhir di plotingan ini. Tandai Terkirim & otomatis selesaikan perjalanan?');
       if (!ok) return;
@@ -926,7 +944,9 @@ async function updateItem(itemId, status, catatanInput, qty, remainingCount) {
       showThanksModal(res.team || session.actors || [], '');
       return;
     }
-    if (res.split) {
+    if (res.loket_warning) {
+      toast(res.loket_warning, 'warn');
+    } else if (res.split) {
       toast(`Terkirim ${res.taken} kalender. Sisa baris asli: ${res.remaining} kalender.`);
     } else if (res.waiting_acc_count > 0) {
       toast(`Semua tujuan lama Terkirim! Auto-akhiri ditahan sementara menunggu ACC Koordinator (${res.waiting_acc_count} tujuan tambahan).`, 'warn');
@@ -986,10 +1006,10 @@ function showThanksModal(team, waText) {
 }
 
 function renderDashboard() {
-  const total = state.items.reduce((s, i) => s + Number(i.jumlah || 1), 0);
-  const done = state.items.filter(i => i.status === 'terkirim').reduce((s, i) => s + Number(i.jumlah || 1), 0);
-  const tunda = state.items.filter(i => i.status === 'tunda').reduce((s, i) => s + Number(i.jumlah || 1), 0);
-  const belum = state.items.filter(i => i.status === 'belum').reduce((s, i) => s + Number(i.jumlah || 1), 0);
+  const total = state.items.reduce((s, i) => s + qtyOf(i), 0);
+  const done = state.items.filter(i => i.status === 'terkirim').reduce((s, i) => s + qtyOf(i), 0);
+  const tunda = state.items.filter(i => i.status === 'tunda').reduce((s, i) => s + qtyOf(i), 0);
+  const belum = state.items.filter(i => i.status === 'belum').reduce((s, i) => s + qtyOf(i), 0);
   const pct = total ? Math.round((done / total) * 100) : 0;
 
   $('kpiTotal').textContent = total;
@@ -1010,9 +1030,10 @@ function renderDashboard() {
   const dashLoketEl = $('dashLoket');
   if (dashLoketEl) {
     dashLoketEl.innerHTML = loketCats.map(([key, label]) => {
-      const s = ps[key] || { total_qty: 0, diambil_qty: 0, count: 0, belum_lunas_count: 0 };
+      const s = ps[key] || { total_qty: 0, diambil_qty: 0, count: 0, total_rows: 0, belum_lunas_count: 0 };
       const tq = Number(s.total_qty || 0);
       const dq = Number(s.diambil_qty || 0);
+      const rowCnt = Number(s.count ?? s.total_rows ?? 0);
       const bl = Number(s.belum_lunas_count || 0);
       const lpct = tq > 0 ? Math.round((dq / tq) * 100) : 0;
       return `
@@ -1021,7 +1042,7 @@ function renderDashboard() {
             <div style="font-weight:800;">${esc(label)}</div>
             <span class="badge ${tq > 0 && dq >= tq ? 'b-ok' : 'b-tersedia'}">${lpct}%</span>
           </div>
-          <div class="meta">${dq}/${tq} kalender diambil (${Number(s.count || 0)} data)</div>
+          <div class="meta">${dq}/${tq} kalender diambil (${rowCnt} data)</div>
           ${bl > 0 ? `<div class="meta" style="color:var(--warn);font-weight:700;">⚠ ${bl} belum lunas</div>` : ''}
         </div>
       `;
@@ -1030,8 +1051,8 @@ function renderDashboard() {
 
   $('dashPlots').innerHTML = state.plottings.map(p => {
     const its = state.items.filter(i => i.plotting_id === p.id);
-    const pt = its.reduce((s, i) => s + Number(i.jumlah || 1), 0);
-    const pd = its.filter(i => i.status === 'terkirim').reduce((s, i) => s + Number(i.jumlah || 1), 0);
+    const pt = its.reduce((s, i) => s + qtyOf(i), 0);
+    const pd = its.filter(i => i.status === 'terkirim').reduce((s, i) => s + qtyOf(i), 0);
     const team = [p.petugas, p.petugas_2, p.petugas_3].filter(Boolean).join(', ');
     const helpersTxt = formatHelpersText(p);
     return `
@@ -1057,13 +1078,15 @@ function renderDashboard() {
 
   $('dashTable').innerHTML = rows.map(i => {
     const pName = state.plottings.find(p => p.id === i.plotting_id)?.nama_rute || '-';
-    const isPicked = String(i.petugas_nama || '').includes('Diambil Sendiri');
+    const isPicked = isPickedOrLoket(i);
+    const loketTot = Number(i.loket_total || 0);
+    const loketAmb = Number(i.loket_diambil || 0);
     const st = i.status === 'terkirim'
-      ? `<span class="badge b-ok">${isPicked ? 'Diambil Sendiri' : 'Terkirim'}</span>`
+      ? `<span class="badge b-ok">${isPicked ? pickedBadgeLabel(i) : 'Terkirim'}</span>`
       : (i.status === 'tunda' ? `<span class="badge b-warn">Tunda</span>` : `<span class="badge b-tersedia">Belum</span>`);
     return `
       <tr>
-        <td><b>${esc(i.nama)}</b><div class="meta">${esc(i.jenis)} • ${esc(i.area || '-')} • ${i.jumlah} pcs</div></td>
+        <td><b>${esc(i.nama)}</b><div class="meta">${esc(i.jenis)} • ${esc(i.area || '-')} • ${qtyOf(i)} pcs</div>${loketTot > 0 ? `<div class="meta" style="color:var(--brand-dark);font-weight:700;">Loket: ${loketAmb}/${loketTot} diambil</div>` : ''}</td>
         <td>${esc(pName)}</td>
         <td>${st}${i.catatan ? `<div class="meta">${esc(i.catatan)}</div>` : ''}</td>
         <td class="meta">${esc(i.petugas_nama || '-')}<br/>${esc(i.waktu_update || '-')}</td>
