@@ -62,6 +62,13 @@ function cleanActorArray(val) {
   return out.slice(0, 3);
 }
 
+function splitPjList(str) {
+  return String(str || '')
+    .split(/[,;&/]+/)
+    .map(s => s.trim())
+    .filter(Boolean);
+}
+
 function parseCSVLine(line, delimiter) {
   const out = [];
   let cur = '';
@@ -167,7 +174,7 @@ export default {
         ).all();
 
         const plotsRes = await env.DB.prepare(
-          `SELECT id, nama_rute, area, status, petugas, petugas_2, petugas_3, kendaraan,
+          `SELECT id, nama_rute, area, pj_rekomendasi, status, petugas, petugas_2, petugas_3, kendaraan,
                   tarif_snapshot, waktu_ambil, waktu_selesai, device_token, created_at
            FROM plottings ORDER BY id ASC`
         ).all();
@@ -203,6 +210,7 @@ export default {
           const { device_token, ...safe } = p;
           return {
             ...safe,
+            pj_rekomendasi: safe.pj_rekomendasi || '',
             is_mine: isMine,
             pending_requests: pendingMap[p.id] || 0
           };
@@ -296,7 +304,7 @@ export default {
         return json({ ok: true, plotting_id: plotId, waktu_ambil: ts });
       }
 
-      // POST /api/update-item
+      // POST /api/update-item (mendukung kirim sebagian qty untuk status 'terkirim')
       if (req.method === 'POST' && path === '/api/update-item') {
         const body = await req.json();
         const itemId = Number(body.id);
@@ -323,10 +331,48 @@ export default {
           return json({ ok: false, error: 'Tujuan ini sudah Terkirim dan terkunci. Hubungi Koordinator jika salah pencet.' }, 409);
         }
 
-        const locked = newStatus === 'terkirim' ? 1 : 0;
         const ts = nowWIB();
         const teamLabel = [plot.petugas, plot.petugas_2, plot.petugas_3].filter(Boolean).join(', ');
+        const currentQty = Math.max(1, Number(item.jumlah || 1));
 
+        // Kirim sebagian oleh pengantar (misal 30 dari 894 Santri)
+        if (newStatus === 'terkirim' && body.qty !== undefined && body.qty !== null && String(body.qty).trim() !== '') {
+          const reqQty = Math.floor(Number(body.qty));
+          if (!Number.isFinite(reqQty) || reqQty < 1 || reqQty > currentQty) {
+            return json({ ok: false, error: `Jumlah terkirim harus antara 1 sampai ${currentQty}.` }, 400);
+          }
+
+          if (reqQty < currentQty) {
+            const remaining = currentQty - reqQty;
+            await env.DB.prepare(`UPDATE items SET jumlah = ? WHERE id = ?`).bind(remaining, itemId).run();
+
+            const maxRow = await env.DB.prepare(
+              `SELECT COALESCE(MAX(urutan), 0) AS mx FROM items WHERE plotting_id = ?`
+            ).bind(item.plotting_id).first();
+            const splitName = catatan ? `${item.nama} — ${catatan}` : `${item.nama} (Sebagian)`;
+
+            await env.DB.prepare(
+              `INSERT INTO items (plotting_id, urutan, jenis, nama, area, no_wa, jumlah, status, locked, catatan, petugas_nama, kendaraan_nama, waktu_update)
+               VALUES (?, ?, ?, ?, ?, ?, ?, 'terkirim', 1, ?, ?, ?, ?)`
+            ).bind(
+              item.plotting_id,
+              Number(maxRow?.mx || 0) + 1,
+              item.jenis || 'rumah',
+              splitName,
+              item.area || '',
+              item.no_wa || '',
+              reqQty,
+              catatan,
+              teamLabel,
+              plot.kendaraan || '',
+              ts
+            ).run();
+
+            return json({ ok: true, split: true, taken: reqQty, remaining, waktu_update: ts, auto_finished: false, waiting_acc_count: 0 });
+          }
+        }
+
+        const locked = newStatus === 'terkirim' ? 1 : 0;
         await env.DB.prepare(
           `UPDATE items
            SET status = ?, locked = ?, catatan = ?, petugas_nama = ?, kendaraan_nama = ?, waktu_update = ?
@@ -338,7 +384,7 @@ export default {
           autoInfo = await tryAutoFinishPlot(env, item.plotting_id);
         }
 
-        return json({ ok: true, waktu_update: ts, ...autoInfo });
+        return json({ ok: true, split: false, waktu_update: ts, ...autoInfo });
       }
 
       // POST /api/finish-route
@@ -487,9 +533,29 @@ export default {
           return json({ ok: true });
         }
 
+        // Hapus pengantar + otomatis cabut namanya dari pj_rekomendasi semua plotingan
         if (req.method === 'POST' && path === '/api/admin/delete-courier') {
           const b = await req.json();
-          await env.DB.prepare(`DELETE FROM couriers WHERE id = ?`).bind(Number(b.id)).run();
+          const id = Number(b.id);
+          const cRow = await env.DB.prepare(`SELECT id, nama FROM couriers WHERE id = ?`).bind(id).first();
+          await env.DB.prepare(`DELETE FROM couriers WHERE id = ?`).bind(id).run();
+
+          if (cRow?.nama) {
+            const target = norm(cRow.nama);
+            const allPlots = (await env.DB.prepare(`SELECT id, pj_rekomendasi FROM plottings WHERE pj_rekomendasi != ''`).all()).results || [];
+            const updStmts = [];
+            for (const p of allPlots) {
+              const list = splitPjList(p.pj_rekomendasi);
+              const filtered = list.filter(nm => norm(nm) !== target);
+              if (filtered.length !== list.length) {
+                updStmts.push(
+                  env.DB.prepare(`UPDATE plottings SET pj_rekomendasi = ? WHERE id = ?`).bind(filtered.join(', '), p.id)
+                );
+              }
+            }
+            if (updStmts.length > 0) await env.DB.batch(updStmts);
+          }
+
           return json({ ok: true });
         }
 
@@ -497,10 +563,24 @@ export default {
           const b = await req.json();
           const nama = String(b.nama_rute || '').trim();
           const area = String(b.area || '').trim();
+          const pj = String(b.pj_rekomendasi || '').trim();
           if (!nama) return json({ ok: false, error: 'Nama plotingan wajib diisi.' }, 400);
           await env.DB.prepare(
-            `INSERT INTO plottings (nama_rute, area, status, created_at) VALUES (?, ?, 'tersedia', ?)`
-          ).bind(nama, area, nowWIB()).run();
+            `INSERT INTO plottings (nama_rute, area, pj_rekomendasi, status, created_at) VALUES (?, ?, ?, 'tersedia', ?)`
+          ).bind(nama, area, pj, nowWIB()).run();
+          return json({ ok: true });
+        }
+
+        if (req.method === 'POST' && path === '/api/admin/edit-plotting') {
+          const b = await req.json();
+          const id = Number(b.id);
+          const nama = String(b.nama_rute || '').trim();
+          const area = String(b.area || '').trim();
+          const pj = String(b.pj_rekomendasi || '').trim();
+          if (!id || !nama) return json({ ok: false, error: 'Nama plotingan wajib diisi.' }, 400);
+          await env.DB.prepare(
+            `UPDATE plottings SET nama_rute = ?, area = ?, pj_rekomendasi = ? WHERE id = ?`
+          ).bind(nama, area, pj, id).run();
           return json({ ok: true });
         }
 
@@ -510,7 +590,6 @@ export default {
           return json({ ok: true });
         }
 
-        // Reset bersih seluruh data plotingan, tujuan, dan pengajuan (pengantar & tarif tetap aman)
         if (req.method === 'POST' && path === '/api/admin/reset-data') {
           const b = await req.json();
           if (String(b.confirm || '').trim() !== 'RESET') {
@@ -718,7 +797,7 @@ export default {
           return json({ ok: true, ...autoInfo });
         }
 
-        // Import CSV dengan env.DB.batch() agar aman dari batas 50 query D1 Free
+        // Import CSV dengan env.DB.batch() + kolom ke-7 opsional PJ Rekomendasi
         if (req.method === 'POST' && path === '/api/admin/import-csv') {
           const b = await req.json();
           const raw = String(b.text || '').trim();
@@ -742,6 +821,7 @@ export default {
             const area = (cols[3] || '').trim();
             const no_wa = (cols[4] || '').trim();
             const jumlah = Math.max(1, Number(cols[5] || 1) || 1);
+            const pjRek = (cols[6] || '').trim();
             if (!plotName || !nama) continue;
             parsedRows.push({
               plotName,
@@ -750,7 +830,8 @@ export default {
               nama,
               area,
               no_wa,
-              jumlah
+              jumlah,
+              pjRek
             });
           }
 
@@ -764,7 +845,7 @@ export default {
 
           for (const row of parsedRows) {
             if (!plotMap[row.plotKey] && !newPlotSet.has(row.plotKey)) {
-              newPlotSet.set(row.plotKey, { name: row.plotName, area: row.area });
+              newPlotSet.set(row.plotKey, { name: row.plotName, area: row.area, pj: row.pjRek });
             }
           }
 
@@ -772,8 +853,8 @@ export default {
           let createdPlots = 0;
           if (newPlotSet.size > 0) {
             const plotStmts = [...newPlotSet.values()].map(info =>
-              env.DB.prepare(`INSERT INTO plottings (nama_rute, area, status, created_at) VALUES (?, ?, 'tersedia', ?)`)
-                .bind(info.name, info.area, ts)
+              env.DB.prepare(`INSERT INTO plottings (nama_rute, area, pj_rekomendasi, status, created_at) VALUES (?, ?, ?, 'tersedia', ?)`)
+                .bind(info.name, info.area, info.pj || '', ts)
             );
             await env.DB.batch(plotStmts);
             createdPlots = plotStmts.length;
