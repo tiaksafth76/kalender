@@ -34,6 +34,19 @@ function norm(s) {
   return String(s || '').trim().toLowerCase();
 }
 
+function isSisaPoolItem(item) {
+  if (!item) return false;
+  return norm(item.nama) === 'pre-order' || norm(item.area).includes('sisa');
+}
+
+function appendDeliveredByNote(existingNote, teamLabel) {
+  const add = `Diantar oleh ${teamLabel}`;
+  const base = String(existingNote || '').trim();
+  if (!base) return add;
+  if (norm(base).includes(norm(add))) return base;
+  return `${base} • ${add}`;
+}
+
 function isAdmin(req, env) {
   const pin = req.headers.get('X-Admin-Pin') || '';
   const expected = env.ADMIN_PIN || '1234';
@@ -109,7 +122,6 @@ function detectDelimiter(text) {
   return ',';
 }
 
-// Cek apakah perangkat ini sedang aktif di suatu rute (lead atau helper yang di-ACC)
 async function findDeviceActivePlot(env, deviceToken) {
   if (!deviceToken) return null;
   const leadPlot = await env.DB.prepare(
@@ -128,7 +140,6 @@ async function findDeviceActivePlot(env, deviceToken) {
   return null;
 }
 
-// Resolusi hak akses pada plotingan aktif (lead atau helper)
 async function resolvePlotAccess(env, plot, deviceToken, actors) {
   if (!plot || plot.status !== 'dalam_pengiriman' || !deviceToken) {
     return { allowed: false, role: null };
@@ -165,7 +176,6 @@ async function closePlotJoinRequests(env, plottingId) {
   ).bind(ts, plottingId).run();
 }
 
-// Cari baris pool Sisa (Pre-Order / area mengandung 'sisa') yang masih berstatus 'belum'
 async function findAvailableSisaPool(env) {
   return await env.DB.prepare(
     `SELECT id, plotting_id, jenis, nama, area, jumlah
@@ -375,6 +385,9 @@ export default {
                   COALESCE(parent_item_id, 0) AS parent_item_id
            FROM items ORDER BY plotting_id ASC, urutan ASC, id ASC`
         ).all();
+        const allItems = itemsRes.results || [];
+        const itemMap = {};
+        for (const it of allItems) itemMap[it.id] = it;
 
         const reqsRes = await env.DB.prepare(
           adminOk
@@ -383,6 +396,7 @@ export default {
                       COALESCE(source_item_id, 0) AS source_item_id
                FROM item_requests WHERE status IN ('pending', 'rejected') ORDER BY id DESC`
         ).all();
+        const allReqs = reqsRes.results || [];
 
         const joinsRes = await env.DB.prepare(
           `SELECT id, plotting_id, device_token, actor_names, kendaraan, status, created_at, resolved_at
@@ -391,7 +405,7 @@ export default {
         const allJoins = joinsRes.results || [];
 
         const pendingMap = {};
-        for (const r of (reqsRes.results || [])) {
+        for (const r of allReqs) {
           if (r.status === 'pending') {
             pendingMap[r.plotting_id] = (pendingMap[r.plotting_id] || 0) + 1;
           }
@@ -422,7 +436,9 @@ export default {
           }
         }
 
+        const plotNameMap = {};
         const plottings = (plotsRes.results || []).map(p => {
+          plotNameMap[p.id] = p.nama_rute;
           const isLead = (
             p.status === 'dalam_pengiriman' &&
             Boolean(deviceToken) &&
@@ -444,13 +460,36 @@ export default {
             is_mine: isLead || isHelper,
             my_join_id: isHelper ? myHelperPlotMap[p.id].id : null,
             my_pending_join_id: myJoinPendingByPlot[p.id]?.id || null,
-            helpers: p.status === 'dalam_pengiriman' ? (helpersByPlot[p.id] || []) : (helpersByPlot[p.id] || []),
+            helpers: helpersByPlot[p.id] || [],
             pending_joins: p.status === 'dalam_pengiriman' ? (pendingJoinsByPlot[p.id] || 0) : 0,
             pending_requests: pendingMap[p.id] || 0
           };
         });
 
-        // Sanitasi join_requests (tidak pernah membocorkan device_token orang lain)
+        // Permintaan pindah tujuan yang masuk ke HP pemegang rute asal (Tim B)
+        const incomingTransfers = allReqs
+          .filter(r => {
+            if (r.status !== 'pending' || Number(r.source_item_id || 0) <= 0) return false;
+            const src = itemMap[Number(r.source_item_id)];
+            return src && leadPlotIds.has(src.plotting_id);
+          })
+          .map(r => {
+            const src = itemMap[Number(r.source_item_id)];
+            return {
+              id: r.id,
+              source_item_id: Number(r.source_item_id),
+              source_plotting_id: src.plotting_id,
+              target_plotting_id: r.plotting_id,
+              target_plot_name: plotNameMap[r.plotting_id] || '-',
+              nama: src.nama,
+              area: src.area || '',
+              jumlah: Math.max(1, Number(src.jumlah || 1)),
+              requested_by: r.requested_by || '-',
+              catatan: r.catatan || '',
+              created_at: r.created_at || ''
+            };
+          });
+
         const visibleJoins = allJoins
           .filter(j => adminOk || leadPlotIds.has(j.plotting_id) || (deviceToken && j.device_token === deviceToken))
           .map(j => ({
@@ -470,13 +509,14 @@ export default {
           settings,
           couriers: couriersRes.results || [],
           plottings,
-          items: itemsRes.results || [],
-          item_requests: reqsRes.results || [],
+          items: allItems,
+          item_requests: allReqs,
+          incoming_transfers: incomingTransfers,
           join_requests: visibleJoins
         });
       }
 
-      // POST /api/claim-route (khusus buka rute baru; wajib Motor/Mobil; kunci device_token)
+      // POST /api/claim-route
       if (req.method === 'POST' && path === '/api/claim-route') {
         const body = await req.json();
         const plotId = Number(body.plotting_id);
@@ -502,7 +542,6 @@ export default {
           return json({ ok: false, error: 'Plotingan ini sedang diantar tim lain. Gunakan tombol "Ajukan Gabung" jika ingin ikut membantu.' }, 409);
         }
 
-        // KUNCI PERANGKAT: tolak jika perangkat ini masih aktif di rute lain
         const devActive = await findDeviceActivePlot(env, deviceToken);
         if (devActive) {
           return json({
@@ -511,7 +550,6 @@ export default {
           }, 403);
         }
 
-        // Wajib Motor atau Mobil untuk membuka rute baru
         const kn = norm(kendaraan);
         if (!kn.includes('motor') && !kn.includes('mobil')) {
           return json({
@@ -569,7 +607,7 @@ export default {
         return json({ ok: true, plotting_id: plotId, waktu_ambil: ts });
       }
 
-      // POST /api/request-join (semua orang bebas boleh ajukan gabung 1-3 orang ke rute aktif mana pun)
+      // POST /api/request-join
       if (req.method === 'POST' && path === '/api/request-join') {
         const body = await req.json();
         const plotId = Number(body.plotting_id);
@@ -610,7 +648,7 @@ export default {
         return json({ ok: true, created_at: ts });
       }
 
-      // POST /api/cancel-join (pengaju membatalkan pengajuan gabung sebelum di-ACC)
+      // POST /api/cancel-join
       if (req.method === 'POST' && path === '/api/cancel-join') {
         const body = await req.json();
         const id = Number(body.id);
@@ -626,7 +664,7 @@ export default {
         return json({ ok: true });
       }
 
-      // POST /api/decide-join (HANYA pemegang rute awal / lead yang boleh ACC atau Tolak)
+      // POST /api/decide-join
       if (req.method === 'POST' && path === '/api/decide-join') {
         const body = await req.json();
         const id = Number(body.id);
@@ -657,7 +695,7 @@ export default {
         return json({ ok: true, status: newStatus, actor_names: jr.actor_names });
       }
 
-      // POST /api/leave-join (khusus anggota gabung non-utama untuk keluar tanpa menghentikan rute)
+      // POST /api/leave-join
       if (req.method === 'POST' && path === '/api/leave-join') {
         const body = await req.json();
         const plotId = Number(body.plotting_id);
@@ -674,7 +712,7 @@ export default {
         return json({ ok: true });
       }
 
-      // POST /api/update-item (lead atau helper; kirim sebagian atomik anti race-condition)
+      // POST /api/update-item
       if (req.method === 'POST' && path === '/api/update-item') {
         const body = await req.json();
         const itemId = Number(body.id);
@@ -704,7 +742,6 @@ export default {
         const vehLabel = access.kendaraanLabel;
         const currentQty = Math.max(1, Number(item.jumlah || 1));
 
-        // Kirim sebagian secara atomik
         if (newStatus === 'terkirim' && body.qty !== undefined && body.qty !== null && String(body.qty).trim() !== '') {
           const reqQty = Math.floor(Number(body.qty));
           if (!Number.isFinite(reqQty) || reqQty < 1 || reqQty > currentQty) {
@@ -768,7 +805,7 @@ export default {
         return json({ ok: true, split: false, waktu_update: ts, ...autoInfo });
       }
 
-      // POST /api/cancel-delivery (tombol Batal per alamat: Tunda bebas, Terkirim max 5 menit)
+      // POST /api/cancel-delivery
       if (req.method === 'POST' && path === '/api/cancel-delivery') {
         const body = await req.json();
         const itemId = Number(body.id);
@@ -800,7 +837,6 @@ export default {
             return json({ ok: false, error: 'Hanya tim pengirim atau pemegang rute awal yang dapat membatalkan.' }, 403);
           }
 
-          // Jika pecahan Kirim Sebagian, gabungkan kembali ke baris induk Belum
           const parentId = Number(item.parent_item_id || 0);
           if (parentId > 0) {
             const parentRow = await env.DB.prepare(
@@ -824,7 +860,7 @@ export default {
         return json({ ok: true, merged: false });
       }
 
-      // POST /api/finish-route (HANYA pemegang rute awal / lead)
+      // POST /api/finish-route
       if (req.method === 'POST' && path === '/api/finish-route') {
         const body = await req.json();
         const plotId = Number(body.plotting_id);
@@ -869,7 +905,10 @@ export default {
         });
       }
 
-      // POST /api/request-item (2 mode: pindah dari plotingan lain via source_item_id ATAU alamat baru)
+      // POST /api/request-item
+      // - source_item_id > 0 & plotingan asal bebas => LANGSUNG PINDAH (tanpa ACC)
+      // - source_item_id > 0 & plotingan asal sedang diantar => Minta ACC pemegang rute asal (Tim B)
+      // - source_item_id = 0 => Alamat baru, masuk Antrean ACC Koordinator
       if (req.method === 'POST' && path === '/api/request-item') {
         const body = await req.json();
         const plotId = Number(body.plotting_id);
@@ -889,12 +928,54 @@ export default {
         if (sourceItemId > 0) {
           const src = await env.DB.prepare(`SELECT * FROM items WHERE id = ?`).bind(sourceItemId).first();
           if (!src) return json({ ok: false, error: 'Tujuan asal tidak ditemukan.' }, 404);
+          if (isSisaPoolItem(src)) {
+            return json({ ok: false, error: 'Stok Sisa Pre-Order hanya boleh dikelola oleh Koordinator.' }, 403);
+          }
           if (src.plotting_id === plotId) {
             return json({ ok: false, error: 'Tujuan tersebut sudah berada di plotingan ini.' }, 400);
           }
           if (src.status === 'terkirim') {
-            return json({ ok: false, error: 'Tujuan tersebut sudah Terkirim dan tidak bisa dipindahkan.' }, 409);
+            return json({ ok: false, error: 'Tujuan tersebut sudah Terkirim dan tidak bisa diambil.' }, 409);
           }
+
+          const srcPlot = await env.DB.prepare(`SELECT id, nama_rute, status FROM plottings WHERE id = ?`).bind(src.plotting_id).first();
+          if (!srcPlot) return json({ ok: false, error: 'Plotingan asal tidak ditemukan.' }, 404);
+
+          // Jika plotingan B BELUM diambil orang => LANGSUNG PINDAH ATOMIK (tanpa ACC)
+          if (srcPlot.status !== 'dalam_pengiriman') {
+            const maxRow = await env.DB.prepare(
+              `SELECT COALESCE(MAX(urutan), 0) AS mx FROM items WHERE plotting_id = ?`
+            ).bind(plotId).first();
+            const nextUrutan = Number(maxRow?.mx || 0) + 1;
+            const newCatatan = appendDeliveredByNote(src.catatan, requestedBy);
+
+            const upd = await env.DB.prepare(
+              `UPDATE items SET plotting_id = ?, urutan = ?, catatan = ?
+               WHERE id = ? AND status != 'terkirim' AND plotting_id = ?`
+            ).bind(plotId, nextUrutan, newCatatan, sourceItemId, src.plotting_id).run();
+
+            if (!upd?.meta || Number(upd.meta.changes || 0) === 0) {
+              return json({ ok: false, error: 'Tujuan ini baru saja berubah status oleh tim lain. Silakan segarkan dan coba lagi.' }, 409);
+            }
+
+            await tryAutoFinishPlot(env, src.plotting_id);
+            return json({
+              ok: true,
+              mode: 'transferred_direct',
+              item_nama: src.nama,
+              from_plot: srcPlot.nama_rute,
+              jumlah: Math.max(1, Number(src.jumlah || 1))
+            });
+          }
+
+          // Jika plotingan B SEDANG DIANTAR => wajib ACC pemegang rute awal Plotingan B
+          const dupReq = await env.DB.prepare(
+            `SELECT id FROM item_requests WHERE source_item_id = ? AND plotting_id = ? AND status = 'pending' LIMIT 1`
+          ).bind(sourceItemId, plotId).first();
+          if (dupReq) {
+            return json({ ok: false, error: 'Permintaan untuk tujuan ini sudah dikirim dan sedang menunggu ACC pemegang rute asal.' }, 409);
+          }
+
           const catatan = String(body.catatan || '').trim();
           await env.DB.prepare(
             `INSERT INTO item_requests (plotting_id, jenis, nama, area, no_wa, jumlah, catatan, requested_by, status, created_at, source_item_id)
@@ -912,9 +993,16 @@ export default {
             sourceItemId
           ).run();
 
-          return json({ ok: true, mode: 'transfer', created_at: ts });
+          return json({
+            ok: true,
+            mode: 'transfer_pending',
+            item_nama: src.nama,
+            from_plot: srcPlot.nama_rute,
+            created_at: ts
+          });
         }
 
+        // Mode Alamat Baru => Antrean ACC Koordinator
         const jenis = norm(body.jenis) === 'lembaga' ? 'lembaga' : 'rumah';
         const nama = String(body.nama || '').trim();
         const area = String(body.area || '').trim();
@@ -932,6 +1020,75 @@ export default {
         ).bind(plotId, jenis, nama, area, no_wa, jumlah, catatan, requestedBy, ts).run();
 
         return json({ ok: true, mode: 'new', created_at: ts });
+      }
+
+      // POST /api/decide-transfer (HANYA pemegang rute asal / Tim B)
+      if (req.method === 'POST' && path === '/api/decide-transfer') {
+        const body = await req.json();
+        const reqId = Number(body.id);
+        const action = String(body.action || '').trim().toLowerCase();
+        const deviceToken = String(body.device_token || '').trim();
+        const actors = cleanActorArray(body.actor_names);
+
+        if (!['approve', 'reject'].includes(action)) {
+          return json({ ok: false, error: 'Aksi tidak valid.' }, 400);
+        }
+
+        const rRow = await env.DB.prepare(`SELECT * FROM item_requests WHERE id = ?`).bind(reqId).first();
+        if (!rRow || rRow.status !== 'pending' || Number(rRow.source_item_id || 0) <= 0) {
+          return json({ ok: false, error: 'Permintaan pindah tidak ditemukan atau sudah diproses.' }, 404);
+        }
+
+        const src = await env.DB.prepare(`SELECT * FROM items WHERE id = ?`).bind(Number(rRow.source_item_id)).first();
+        if (!src) {
+          await env.DB.prepare(
+            `UPDATE item_requests SET status = 'rejected', admin_note = 'Tujuan asal sudah dihapus', resolved_at = ? WHERE id = ?`
+          ).bind(nowWIB(), reqId).run();
+          return json({ ok: false, error: 'Tujuan asal sudah dihapus.' }, 404);
+        }
+
+        const srcPlot = await env.DB.prepare(`SELECT * FROM plottings WHERE id = ?`).bind(src.plotting_id).first();
+        if (!srcPlot || srcPlot.status !== 'dalam_pengiriman' || srcPlot.device_token !== deviceToken || !isMemberOfPlot(srcPlot, actors)) {
+          return json({ ok: false, error: 'Hanya pemegang rute asal yang berhak ACC atau menolak permintaan pindah ini.' }, 403);
+        }
+
+        const ts = nowWIB();
+        if (action === 'reject') {
+          await env.DB.prepare(
+            `UPDATE item_requests SET status = 'rejected', admin_note = 'Ditolak oleh tim rute asal', resolved_at = ? WHERE id = ?`
+          ).bind(ts, reqId).run();
+          return json({ ok: true, status: 'rejected', item_nama: src.nama, requested_by: rRow.requested_by });
+        }
+
+        if (src.status === 'terkirim') {
+          await env.DB.prepare(
+            `UPDATE item_requests SET status = 'rejected', admin_note = 'Tujuan sudah Terkirim oleh tim asal', resolved_at = ? WHERE id = ?`
+          ).bind(ts, reqId).run();
+          return json({ ok: false, error: `Tujuan "${src.nama}" sudah Terkirim sehingga tidak bisa dipindahkan. Permintaan otomatis ditutup.` }, 409);
+        }
+
+        const maxRow = await env.DB.prepare(
+          `SELECT COALESCE(MAX(urutan), 0) AS mx FROM items WHERE plotting_id = ?`
+        ).bind(rRow.plotting_id).first();
+        const nextUrutan = Number(maxRow?.mx || 0) + 1;
+        const newCatatan = appendDeliveredByNote(src.catatan, rRow.requested_by || 'Tim lain');
+
+        const upd = await env.DB.prepare(
+          `UPDATE items SET plotting_id = ?, urutan = ?, catatan = ?
+           WHERE id = ? AND status != 'terkirim' AND plotting_id = ?`
+        ).bind(rRow.plotting_id, nextUrutan, newCatatan, src.id, src.plotting_id).run();
+
+        if (!upd?.meta || Number(upd.meta.changes || 0) === 0) {
+          return json({ ok: false, error: 'Status tujuan baru saja berubah. Silakan segarkan dan coba lagi.' }, 409);
+        }
+
+        await env.DB.batch([
+          env.DB.prepare(`UPDATE item_requests SET status = 'approved', resolved_at = ? WHERE id = ?`).bind(ts, reqId),
+          env.DB.prepare(`UPDATE plottings SET status = 'belum_tuntas', waktu_selesai = '' WHERE id = ? AND status = 'selesai'`).bind(rRow.plotting_id)
+        ]);
+
+        const autoInfo = await tryAutoFinishPlot(env, src.plotting_id);
+        return json({ ok: true, status: 'approved', item_nama: src.nama, requested_by: rRow.requested_by, ...autoInfo });
       }
 
       // POST /api/cancel-request
@@ -1257,7 +1414,6 @@ export default {
           return json({ ok: true, split: true, taken: reqQty, remaining, waktu_update: ts, auto_finished: false });
         }
 
-        // ACC pengajuan: dukung pindah dari plotingan lain (source_item_id > 0) ATAU alamat baru (+ potong sisa)
         if (req.method === 'POST' && path === '/api/admin/approve-request') {
           const b = await req.json();
           const reqId = Number(b.id);
@@ -1275,13 +1431,14 @@ export default {
 
           const sourceItemId = Number(rRow.source_item_id || 0);
           if (sourceItemId > 0) {
-            const src = await env.DB.prepare(`SELECT id, plotting_id, status FROM items WHERE id = ?`).bind(sourceItemId).first();
+            const src = await env.DB.prepare(`SELECT id, plotting_id, status, catatan FROM items WHERE id = ?`).bind(sourceItemId).first();
             if (!src || src.status === 'terkirim') {
               return json({ ok: false, error: 'Tujuan asal sudah terkirim atau sudah dihapus sehingga tidak bisa dipindahkan.' }, 409);
             }
             const oldPlotId = src.plotting_id;
+            const newCatatan = appendDeliveredByNote(src.catatan, rRow.requested_by || 'Tim lain');
             await env.DB.batch([
-              env.DB.prepare(`UPDATE items SET plotting_id = ?, urutan = ? WHERE id = ?`).bind(rRow.plotting_id, nextUrutan, sourceItemId),
+              env.DB.prepare(`UPDATE items SET plotting_id = ?, urutan = ?, catatan = ? WHERE id = ?`).bind(rRow.plotting_id, nextUrutan, newCatatan, sourceItemId),
               env.DB.prepare(`UPDATE item_requests SET status = 'approved', resolved_at = ? WHERE id = ?`).bind(ts, reqId),
               env.DB.prepare(`UPDATE plottings SET status = 'belum_tuntas', waktu_selesai = '' WHERE id = ? AND status = 'selesai'`).bind(rRow.plotting_id)
             ]);
