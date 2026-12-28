@@ -7,7 +7,8 @@ function nowWIB() {
     hour: '2-digit',
     minute: '2-digit',
     second: '2-digit',
-    hour12: false
+    hour12: false,
+    hourCycle: 'h23'
   }).formatToParts(new Date());
   const map = {};
   for (const p of parts) map[p.type] = p.value;
@@ -58,23 +59,28 @@ const PICKUP_CATEGORIES = new Set(['santri_putra', 'santri_putri', 'smp', 'po', 
 const isSantriCat = (cat) => cat === 'santri_putra' || cat === 'santri_putri';
 
 async function ensurePickupLogsTable(env) {
-  await env.DB.prepare(
-    `CREATE TABLE IF NOT EXISTS pickup_logs (
-      id INTEGER PRIMARY KEY AUTOINCREMENT,
-      entry_id INTEGER DEFAULT 0,
-      kategori TEXT DEFAULT '',
-      aksi TEXT NOT NULL,
-      nama TEXT DEFAULT '',
-      kelompok TEXT DEFAULT '',
-      qty INTEGER DEFAULT 0,
-      payment_status TEXT DEFAULT '',
-      catatan TEXT DEFAULT '',
-      petugas TEXT DEFAULT '',
-      role TEXT DEFAULT 'petugas',
-      waktu_wib TEXT DEFAULT '',
-      created_at TEXT DEFAULT ''
-    )`
-  ).run();
+  await env.DB.batch([
+    env.DB.prepare(
+      `CREATE TABLE IF NOT EXISTS pickup_logs (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        entry_id INTEGER DEFAULT 0,
+        kategori TEXT DEFAULT '',
+        aksi TEXT NOT NULL,
+        nama TEXT DEFAULT '',
+        kelompok TEXT DEFAULT '',
+        qty INTEGER DEFAULT 0,
+        payment_status TEXT DEFAULT '',
+        catatan TEXT DEFAULT '',
+        petugas TEXT DEFAULT '',
+        role TEXT DEFAULT 'petugas',
+        waktu_wib TEXT DEFAULT '',
+        created_at TEXT DEFAULT ''
+      )`
+    ),
+    env.DB.prepare(`CREATE INDEX IF NOT EXISTS idx_pickup_logs_kategori ON pickup_logs (kategori)`),
+    env.DB.prepare(`CREATE INDEX IF NOT EXISTS idx_pickup_logs_waktu ON pickup_logs (waktu_wib)`),
+    env.DB.prepare(`CREATE INDEX IF NOT EXISTS idx_pickup_logs_petugas ON pickup_logs (petugas)`)
+  ]);
 }
 
 async function logPickupEvent(env, ev) {
@@ -105,7 +111,6 @@ async function logPickupEvent(env, ev) {
   }
 }
 
-
 async function syncSantriToItems(env) {
   try {
     const agg = await env.DB.prepare(
@@ -118,8 +123,6 @@ async function syncSantriToItems(env) {
 
     const cnt = Number(agg?.cnt || 0);
     if (cnt === 0) {
-      // Tidak ada data santri di loket; biarkan baris Santri induk apa adanya
-      // namun bersihkan child sinkron otomatis jika sempat ada
       await env.DB.prepare(
         `DELETE FROM items WHERE petugas_nama = 'Loket Pengambilan' AND nama = 'Santri (Diambil di Loket)'`
       ).run();
@@ -151,7 +154,6 @@ async function syncSantriToItems(env) {
     ).bind(parent.id).first();
 
     if (sisaQty === 0 && diambilQty > 0) {
-      // Semua santri sudah mengambil: tandai baris induk Terkirim & hapus child agar tidak dobel
       await env.DB.prepare(
         `UPDATE items
          SET jumlah = ?, status = 'terkirim', locked = 1,
@@ -164,7 +166,6 @@ async function syncSantriToItems(env) {
       }
       await tryAutoFinishPlot(env, parent.plotting_id);
     } else if (sisaQty > 0 && diambilQty > 0) {
-      // Sebagian sudah mengambil: baris induk = sisa (belum), child = diambil (terkirim)
       await env.DB.prepare(
         `UPDATE items
          SET jumlah = ?, status = 'belum', locked = 0,
@@ -202,7 +203,6 @@ async function syncSantriToItems(env) {
         `UPDATE plottings SET status = 'belum_tuntas', waktu_selesai = '' WHERE id = ? AND status = 'selesai'`
       ).bind(parent.plotting_id).run();
     } else {
-      // Belum ada yang mengambil (diambilQty === 0)
       await env.DB.prepare(
         `UPDATE items
          SET jumlah = ?, status = 'belum', locked = 0,
@@ -378,7 +378,7 @@ async function syncPoSisaToItems(env) {
         await env.DB.prepare(
           `UPDATE items
            SET jumlah = ?, status = 'belum', locked = 0,
-               petugas_nama = '', kendaraan_nama = ''
+               catatan = '', petugas_nama = '', kendaraan_nama = '', waktu_update = ''
            WHERE id = ?`
         ).bind(currentPoolTotal, parent.id).run();
         if (child) {
@@ -461,17 +461,21 @@ function resolveLoketAuth(req, env) {
   if (!adminPin && !loketPin) {
     return { ok: false, role: null, misconfigured: true };
   }
-  const sent = String(req.headers.get('X-Loket-Pin') || '').trim();
+  const sentLoket = String(req.headers.get('X-Loket-Pin') || '').trim();
+  const sentAdmin = String(req.headers.get('X-Admin-Pin') || '').trim();
+  const sent = sentLoket || sentAdmin;
   if (!sent) return { ok: false, role: null, misconfigured: false };
   if (adminPin && sent === adminPin) return { ok: true, role: 'admin', misconfigured: false };
-  if (loketPin && sent === loketPin) return { ok: true, role: 'petugas', misconfigured: false };
+  if (sentLoket && loketPin && sentLoket === loketPin) return { ok: true, role: 'petugas', misconfigured: false };
   return { ok: false, role: null, misconfigured: false };
 }
 
 async function getLoketReservedPoSisa(env) {
   try {
+    // Hanya cadangkan porsi yang BELUM diambil di loket agar tidak double-counting
+    // dengan qty_diambil yang sudah dipindahkan syncPoSisaToItems ke baris child terkirim.
     const row = await env.DB.prepare(
-      `SELECT COALESCE(SUM(jumlah), 0) AS total
+      `SELECT COALESCE(SUM(MAX(0, jumlah - COALESCE(qty_diambil, 0))), 0) AS total
        FROM pickup_entries
        WHERE kategori IN ('po', 'sisa_bebas')`
     ).first();
@@ -486,8 +490,8 @@ async function getSisaPoolInfo(env) {
     `SELECT COALESCE(SUM(jumlah), 0) AS total
      FROM items
      WHERE (
-       (status = 'belum' AND (LOWER(TRIM(nama)) = 'pre-order' OR LOWER(area) LIKE '%sisa%'))
-       OR (petugas_nama = 'Loket Pengambilan' AND (nama = 'Pre-Order / Sisa (Diambil di Loket)' OR (LOWER(TRIM(nama)) = 'pre-order' AND status = 'terkirim')))
+       (COALESCE(parent_item_id, 0) = 0 AND status = 'belum' AND (LOWER(TRIM(nama)) = 'pre-order' OR LOWER(area) LIKE '%sisa%'))
+       OR (petugas_nama = 'Loket Pengambilan' AND (nama = 'Pre-Order / Sisa (Diambil di Loket)' OR (COALESCE(parent_item_id, 0) = 0 AND LOWER(TRIM(nama)) = 'pre-order' AND status = 'terkirim')))
      )`
   ).first();
   const poRow = await env.DB.prepare(
@@ -634,7 +638,8 @@ async function findAvailableSisaPool(env) {
   return await env.DB.prepare(
     `SELECT id, plotting_id, jenis, nama, area, jumlah
      FROM items
-     WHERE status = 'belum'
+     WHERE COALESCE(parent_item_id, 0) = 0
+       AND status = 'belum'
        AND (LOWER(TRIM(nama)) = 'pre-order' OR LOWER(area) LIKE '%sisa%')
      ORDER BY CASE WHEN LOWER(TRIM(nama)) = 'pre-order' THEN 0 ELSE 1 END, id ASC
      LIMIT 1`
@@ -648,7 +653,7 @@ async function deductFromSisaPool(env, qty) {
       ok: false,
       status: 409,
       error: 'Sisa Pre-Order berstatus Belum tidak ditemukan atau sudah habis (0). Matikan centang Ambil dari Sisa jika ini tambahan di luar 1.500.'
-      };
+    };
   }
 
   const beforeQty = Number(pool.jumlah || 0);
@@ -660,7 +665,7 @@ async function deductFromSisaPool(env, qty) {
       ok: false,
       status: 409,
       error: reservedInLoket > 0
-        ? `Sisa Pre-Order yang bebas tidak cukup (tersedia: ${availableForDelivery}, dibutuhkan: ${qty}; ${reservedInLoket} pcs sudah dialokasikan di Loket PO/Sisa).`
+        ? `Sisa Pre-Order yang bebas tidak cukup (tersedia: ${availableForDelivery}, dibutuhkan: ${qty}; ${reservedInLoket} pcs masih menunggu diambil di Loket PO/Sisa).`
         : `Sisa Pre-Order tidak cukup (tersedia: ${beforeQty}, dibutuhkan: ${qty}). Matikan centang Ambil dari Sisa jika ini tambahan di luar 1.500.`
     };
   }
@@ -668,9 +673,19 @@ async function deductFromSisaPool(env, qty) {
   let res;
   const afterQty = beforeQty - qty;
   if (afterQty === 0) {
-    res = await env.DB.prepare(
-      `DELETE FROM items WHERE id = ? AND status = 'belum' AND jumlah = ?`
-    ).bind(pool.id, beforeQty).run();
+    // Hindari orphan child jika masih ada baris child yang merujuk parent_item_id = pool.id
+    const hasChild = await env.DB.prepare(
+      `SELECT id FROM items WHERE parent_item_id = ? LIMIT 1`
+    ).bind(pool.id).first();
+    if (hasChild) {
+      res = await env.DB.prepare(
+        `UPDATE items SET jumlah = 0 WHERE id = ? AND status = 'belum' AND jumlah = ?`
+      ).bind(pool.id, beforeQty).run();
+    } else {
+      res = await env.DB.prepare(
+        `DELETE FROM items WHERE id = ? AND status = 'belum' AND jumlah = ?`
+      ).bind(pool.id, beforeQty).run();
+    }
   } else {
     res = await env.DB.prepare(
       `UPDATE items SET jumlah = jumlah - ? WHERE id = ? AND status = 'belum' AND jumlah >= ?`
@@ -718,7 +733,8 @@ async function restoreToSisaPool(env, qty) {
 
   const anyRef = await env.DB.prepare(
     `SELECT plotting_id, nama, area FROM items
-     WHERE LOWER(TRIM(nama)) = 'pre-order' OR LOWER(area) LIKE '%sisa%'
+     WHERE COALESCE(parent_item_id, 0) = 0
+       AND (LOWER(TRIM(nama)) = 'pre-order' OR LOWER(area) LIKE '%sisa%')
      ORDER BY CASE WHEN LOWER(TRIM(nama)) = 'pre-order' THEN 0 ELSE 1 END, id DESC
      LIMIT 1`
   ).first();
@@ -853,7 +869,7 @@ export default {
                       COALESCE(source_item_id, 0) AS source_item_id
                FROM item_requests WHERE status IN ('pending', 'rejected') ORDER BY id DESC`
         ).all();
-        const allReqs = reqsRes.results || [];
+        const allReqsRaw = reqsRes.results || [];
 
         const joinsRes = await env.DB.prepare(
           `SELECT id, plotting_id, device_token, actor_names, kendaraan, status, created_at, resolved_at
@@ -884,7 +900,7 @@ export default {
         } catch {}
 
         const pendingMap = {};
-        for (const r of allReqs) {
+        for (const r of allReqsRaw) {
           if (r.status === 'pending') {
             pendingMap[r.plotting_id] = (pendingMap[r.plotting_id] || 0) + 1;
           }
@@ -981,6 +997,16 @@ export default {
 
         const itemMap = {};
         for (const it of allItems) itemMap[it.id] = it;
+
+        // Masking no_wa di item_requests juga agar tidak bocor ke publik/non-admin
+        const allReqs = allReqsRaw.map(r => {
+          const src = Number(r.source_item_id || 0) > 0 ? itemMap[Number(r.source_item_id)] : null;
+          const canSeeWa = adminOk || minePlotIds.has(r.plotting_id) || (src && minePlotIds.has(src.plotting_id));
+          return {
+            ...r,
+            no_wa: canSeeWa ? (r.no_wa || '') : ''
+          };
+        });
 
         const incomingTransfers = allReqs
           .filter(r => {
@@ -1655,10 +1681,14 @@ export default {
           const aksi = String(url.searchParams.get('aksi') || '').trim();
           const tanggal = String(url.searchParams.get('tanggal') || '').trim();
           const q = norm(url.searchParams.get('q') || '');
-          const limit = Math.min(500, Math.max(10, Number(url.searchParams.get('limit') || 200)));
+          const parsedLimit = Number(url.searchParams.get('limit') || 200);
+          const limit = Math.min(500, Math.max(10, Number.isFinite(parsedLimit) ? Math.floor(parsedLimit) : 200));
 
           const wheres = [];
           const binds = [];
+          if (auth.role !== 'admin') {
+            wheres.push(`aksi NOT IN ('hapus', 'hapus_massal', 'import_csv')`);
+          }
           if (kategori && PICKUP_CATEGORIES.has(kategori)) {
             wheres.push('kategori = ?');
             binds.push(kategori);
@@ -1699,8 +1729,10 @@ export default {
           const body = await req.json().catch(() => ({}));
           const id = Number(body.id) || 0;
           const action = String(body.action || '');
-          const petugas = String(body.petugas || '').trim() || (auth.role === 'admin' ? 'Koordinator' : 'Loket');
-          const expectedQty = Number(body.expected_qty_diambil);
+          const rawPetugas = String(body.petugas || '').trim();
+          const petugas = rawPetugas || (auth.role === 'admin' ? 'Koordinator' : 'Loket');
+          const hasExpected = body.expected_qty_diambil !== undefined && body.expected_qty_diambil !== null && String(body.expected_qty_diambil).trim() !== '';
+          const expectedQty = hasExpected ? Number(body.expected_qty_diambil) : NaN;
           const qtyAdd = Math.max(0, Math.floor(Number(body.qty_add) || 0));
 
           if (!id || !['ambil', 'sebagian', 'batal'].includes(action)) {
@@ -1710,9 +1742,9 @@ export default {
           if (!cur) return json({ ok: false, error: 'Data tidak ditemukan.' }, 404);
 
           const curQty = Number(cur.qty_diambil) || 0;
-          if (!Number.isNaN(expectedQty) && curQty !== expectedQty) {
+          if (hasExpected && Number.isFinite(expectedQty) && curQty !== expectedQty) {
             const jam = cur.diambil_at
-              ? new Intl.DateTimeFormat('id-ID', { timeZone: 'Asia/Jakarta', hour: '2-digit', minute: '2-digit' }).format(new Date(cur.diambil_at)) + ' WIB'
+              ? new Intl.DateTimeFormat('id-ID', { timeZone: 'Asia/Jakarta', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).format(new Date(cur.diambil_at)) + ' WIB'
               : '';
             return json({
               ok: false,
@@ -1721,10 +1753,13 @@ export default {
             }, 409);
           }
 
-          // Batasi batal untuk Petugas Loket: hanya milik sendiri & maksimal 10 menit
+          // Batasi batal untuk Petugas Loket: wajib isi nama petugas, hanya milik sendiri & maksimal 10 menit
           if (action === 'batal' && auth.role !== 'admin') {
+            if (!rawPetugas) {
+              return json({ ok: false, error: 'Nama petugas jaga wajib diisi untuk membatalkan.' }, 400);
+            }
             const takenMs = cur.diambil_at ? Date.parse(cur.diambil_at) : 0;
-            if (cur.diambil_oleh && norm(cur.diambil_oleh) !== norm(petugas)) {
+            if (cur.diambil_oleh && norm(cur.diambil_oleh) !== norm(rawPetugas)) {
               return json({
                 ok: false,
                 error: `Hanya "${cur.diambil_oleh}" atau Koordinator yang dapat membatalkan pengambilan ini.`
@@ -1739,6 +1774,15 @@ export default {
           }
 
           const jumlah = Math.max(1, Number(cur.jumlah) || 1);
+          if (action === 'sebagian') {
+            if (curQty >= jumlah) {
+              return json({ ok: false, error: 'Data ini sudah diambil seluruhnya.' }, 409);
+            }
+            if (qtyAdd < 1) {
+              return json({ ok: false, error: 'Jumlah ambil sebagian minimal 1 pcs.' }, 400);
+            }
+          }
+
           const now = new Date().toISOString();
           let nextQty = curQty;
           let nextStatus = cur.status;
@@ -1749,7 +1793,7 @@ export default {
             nextQty = jumlah;
             nextStatus = 'diambil';
           } else if (action === 'sebagian') {
-            nextQty = Math.min(jumlah, curQty + Math.max(1, qtyAdd));
+            nextQty = Math.min(jumlah, curQty + qtyAdd);
             nextStatus = nextQty >= jumlah ? 'diambil' : 'sebagian';
           } else {
             nextQty = 0;
@@ -1781,7 +1825,7 @@ export default {
             aksi: action,
             nama: item?.nama || cur.nama,
             kelompok: item?.kelompok || cur.kelompok,
-            qty: logQty || Number(item?.jumlah || cur.jumlah || 0),
+            qty: logQty,
             payment_status: item?.payment_status || cur.payment_status || '',
             catatan: action === 'batal' ? `Batal (sebelumnya oleh ${cur.diambil_oleh || '-'})` : (item?.catatan || ''),
             petugas,
@@ -1856,10 +1900,22 @@ export default {
           const paymentStatus = ['lunas', 'belum_lunas', 'cod'].includes(body.payment_status)
             ? body.payment_status : 'lunas';
           const catatan = String(body.catatan || '').trim();
+          const allowOverride = Boolean(body.override);
 
           if (!id || !nama) return json({ ok: false, error: 'ID dan nama wajib diisi.' }, 400);
           const cur = await env.DB.prepare(`SELECT * FROM pickup_entries WHERE id = ?`).bind(id).first();
           if (!cur) return json({ ok: false, error: 'Data tidak ditemukan.' }, 404);
+
+          const delta = jumlah - Number(cur.jumlah || 0);
+          if (cur.kategori === 'sisa_bebas' && delta > 0 && !allowOverride) {
+            const si = await getSisaPoolInfo(env);
+            if (delta > si.remaining) {
+              return json({
+                ok: false,
+                error: `Penambahan +${delta} pcs melebihi stok Sisa Bebas yang tersisa (${si.remaining} pcs).`
+              }, 400);
+            }
+          }
 
           const nextQty = Math.min(jumlah, Number(cur.qty_diambil) || 0);
           const nextStatus = nextQty <= 0 ? 'belum' : nextQty >= jumlah ? 'diambil' : 'sebagian';
@@ -1924,7 +1980,6 @@ export default {
           if (!PICKUP_CATEGORIES.has(kategori)) return json({ ok: false, error: 'Kategori tidak valid.' }, 400);
           if (!raw) return json({ ok: false, error: 'Data CSV kosong.' }, 400);
 
-          // Anti-duplikat: cek (nama, kelompok) yang sudah ada di kategori ini
           const existingRes = await env.DB.prepare(
             `SELECT nama, kelompok FROM pickup_entries WHERE kategori = ?`
           ).bind(kategori).all();
@@ -1992,6 +2047,19 @@ export default {
           for (let i = 0; i < stmts.length; i += 100) {
             await env.DB.batch(stmts.slice(i, i + 100));
           }
+
+          await logPickupEvent(env, {
+            entry_id: 0,
+            kategori,
+            aksi: 'import_csv',
+            nama: `Impor CSV ${stmts.length} data`,
+            kelompok: '',
+            qty: addedQty,
+            payment_status: '',
+            catatan: skippedDuplicates > 0 ? `Lewati ${skippedDuplicates} duplikat` : '',
+            petugas: String(body.petugas || '').trim() || 'Koordinator',
+            role: auth.role
+          });
 
           const santriSync = await syncPickupCategoryToItems(env, kategori);
           const sisaInfo = (kategori === 'po' || kategori === 'sisa_bebas') ? await getSisaPoolInfo(env) : null;
