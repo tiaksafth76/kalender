@@ -77,6 +77,11 @@
     }
     .chip.active { background: var(--ink); color: #fff; border-color: var(--ink); }
     .chip:disabled { opacity: 0.45; cursor: not-allowed; }
+    .sisa-pill {
+      display: inline-block; margin-top: 5px; padding: 3px 9px; border-radius: 8px;
+      background: #fffbeb; border: 1px solid #fde68a; color: #92400e;
+      font-size: 12px; font-weight: 800;
+    }
     .btn {
       display: inline-flex; align-items: center; justify-content: center; gap: 5px;
       padding: 10px 12px; border-radius: 10px; border: 1px solid transparent;
@@ -133,7 +138,7 @@
         <div class="brand-title">Checklist Antar Kalender</div>
         <div class="brand-sub" id="sessionLabel">Mode Pantau</div>
       </div>
-      <a class="btn-link" href="/index.html">Keluar / Ganti Tim</a>
+      <a class="btn-link" href="/index.html?ganti=1">Keluar / Ganti Tim</a>
     </header>
 
     <div class="nav">
@@ -155,6 +160,17 @@
       </div>
 
       <div id="pendingReqBanner" class="card hidden"></div>
+
+      <div class="card" style="padding:12px 15px;">
+        <div class="chips" id="ruteFilterChips" style="margin-bottom:8px;">
+          <button class="chip active" data-rf="all" type="button">Semua</button>
+          <button class="chip" data-rf="belum" type="button">Belum</button>
+          <button class="chip" data-rf="tunda" type="button">Tunda</button>
+          <button class="chip" data-rf="terkirim" type="button">Terkirim</button>
+        </div>
+        <input id="ruteSearch" placeholder="Cari nama tujuan / RT / area..." />
+      </div>
+
       <div id="stopsWrap"></div>
     </section>
 
@@ -228,7 +244,10 @@
       <div style="font-size:36px;">🎉</div>
       <h2 id="thanksTitle" style="margin-top:6px;">Terima kasih!</h2>
       <div class="meta" id="thanksDesc" style="margin-bottom:14px;">Pengantaran telah selesai tercatat.</div>
-      <button id="btnThanksOk" class="btn btn-primary" type="button" style="width:100%;">Lihat Dashboard</button>
+      <div style="display:grid;gap:8px;">
+        <button id="btnThanksCopy" class="btn btn-ghost hidden" type="button">Salin Sisa untuk WA</button>
+        <button id="btnThanksOk" class="btn btn-primary" type="button">Lihat Dashboard</button>
+      </div>
     </div>
   </div>
 
@@ -255,9 +274,11 @@ const params = new URLSearchParams(location.search);
 let session = loadSession() || { mode: 'viewer', actors: [], kendaraan: '' };
 let activeTab = params.get('tab') || (session.mode === 'courier' ? 'rute' : 'dashboard');
 let activePlotId = Number(params.get('plot') || session.activePlotId || 0);
+let ruteFilter = 'all';
 let dashFilter = 'all';
 let state = { plottings: [], items: [], item_requests: [] };
 let pollTimer = null;
+let lastWaSummary = '';
 
 function toast(msg, type = 'ok') {
   const el = $('toast');
@@ -277,6 +298,25 @@ async function api(url, method = 'GET', body = null) {
   const data = await res.json().catch(() => ({ ok: false, error: 'Respon server tidak valid.' }));
   if (!res.ok || data.ok === false) throw new Error(data.error || 'Terjadi kesalahan.');
   return data;
+}
+
+function buildWaSummary(plot) {
+  const remain = state.items.filter(i => i.plotting_id === plot.id && i.status !== 'terkirim');
+  const totalPcs = remain.reduce((s, i) => s + Number(i.jumlah || 1), 0);
+  const lines = remain.map((i, idx) =>
+    `${idx + 1}. ${i.nama}${i.area ? ' (' + i.area + ')' : ''} - ${i.jumlah} pcs [${i.status === 'tunda' ? 'Tunda' : 'Belum'}]`
+  );
+  return `Plotingan ${plot.nama_rute} — Sisa ${totalPcs} kalender (${remain.length} tujuan):\n` + lines.join('\n');
+}
+
+async function copyWaText(text) {
+  if (!text) return;
+  try {
+    await navigator.clipboard.writeText(text);
+    toast('Daftar sisa berhasil disalin. Tinggal tempel ke WA.');
+  } catch {
+    prompt('Salin teks ini secara manual:', text);
+  }
 }
 
 function switchTab(tab) {
@@ -348,32 +388,40 @@ function renderRute() {
   const plot = state.plottings.find(p => p.id === activePlotId);
   if (!plot) return;
 
-  const its = state.items.filter(i => i.plotting_id === plot.id);
+  const itsAll = state.items.filter(i => i.plotting_id === plot.id);
   const order = { belum: 0, tunda: 1, terkirim: 2 };
-  its.sort((a, b) => (order[a.status] ?? 9) - (order[b.status] ?? 9) || (a.urutan - b.urutan) || (a.id - b.id));
+  itsAll.sort((a, b) => (order[a.status] ?? 9) - (order[b.status] ?? 9) || (a.urutan - b.urutan) || (a.id - b.id));
 
-  const cTerkirim = its.filter(i => i.status === 'terkirim').length;
-  const cTunda = its.filter(i => i.status === 'tunda').length;
-  const cBelum = its.filter(i => i.status === 'belum').length;
+  const cTerkirim = itsAll.filter(i => i.status === 'terkirim').length;
+  const cTunda = itsAll.filter(i => i.status === 'tunda').length;
+  const cBelum = itsAll.filter(i => i.status === 'belum').length;
+  const pcsTotal = itsAll.reduce((s, i) => s + Number(i.jumlah || 1), 0);
+  const pcsDone = itsAll.filter(i => i.status === 'terkirim').reduce((s, i) => s + Number(i.jumlah || 1), 0);
+  const pcsSisa = Math.max(0, pcsTotal - pcsDone);
   const canEdit = plot.is_mine && session.mode === 'courier';
 
   const team = [plot.petugas, plot.petugas_2, plot.petugas_3].filter(Boolean).join(', ');
   $('ruteSummary').innerHTML = `
-    <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;">
+    <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:8px;flex-wrap:wrap;">
       <div>
         <div style="font-weight:800;">${esc(plot.nama_rute)} ${plotBadge(plot.status)}</div>
         <div class="meta">${esc(plot.area || '-')} • ${cTerkirim} Terkirim, ${cTunda} Tunda, ${cBelum} Belum</div>
-        ${team ? `<div class="meta">Tim aktif: <b>${esc(team)}</b> (${esc(plot.kendaraan || '-')})</div>` : ''}
+        ${pcsSisa > 0 ? `<div class="sisa-pill">Sisa bawa: ${pcsSisa} kalender</div>` : (pcsTotal > 0 ? `<div class="badge b-ok" style="margin-top:4px;">Semua ${pcsTotal} kalender terkirim</div>` : '')}
+        ${team ? `<div class="meta" style="margin-top:4px;">Tim aktif: <b>${esc(team)}</b> (${esc(plot.kendaraan || '-')})</div>` : ''}
       </div>
-      ${canEdit ? `
-        <div style="display:flex;gap:6px;flex-wrap:wrap;">
+      <div style="display:flex;gap:6px;flex-wrap:wrap;">
+        ${pcsSisa > 0 ? `<button class="btn btn-ghost btn-sm" id="btnCopySisa" type="button">Salin Sisa WA</button>` : ''}
+        ${canEdit ? `
           <button class="btn btn-primary btn-sm" id="btnOpenReq" type="button">+ Ajukan Tujuan</button>
           <button class="btn btn-warn btn-sm" id="btnFinishManual" type="button">Akhiri Sementara</button>
-        </div>
-      ` : `<div class="meta">${plot.status === 'dalam_pengiriman' ? '🔒 Terkunci milik tim lain.' : 'Mode baca saja.'}</div>`}
+        ` : `<div class="meta" style="align-self:center;">${plot.status === 'dalam_pengiriman' ? '🔒 Terkunci milik tim lain.' : 'Mode baca saja.'}</div>`}
+      </div>
     </div>
   `;
 
+  if ($('btnCopySisa')) {
+    $('btnCopySisa').onclick = () => copyWaText(buildWaSummary(plot));
+  }
   if (canEdit) {
     $('btnOpenReq').onclick = () => {
       $('rqNama').value = ''; $('rqArea').value = ''; $('rqWa').value = ''; $('rqCatatan').value = ''; $('rqJml').value = '1';
@@ -383,7 +431,6 @@ function renderRute() {
     $('btnFinishManual').onclick = () => handleFinishManual(plot, cTerkirim, cTunda, cBelum);
   }
 
-  // Pending / Rejected requests untuk plotingan ini
   const pReqs = state.item_requests.filter(r => r.plotting_id === plot.id);
   const banner = $('pendingReqBanner');
   if (pReqs.length) {
@@ -407,10 +454,17 @@ function renderRute() {
     banner.classList.add('hidden');
   }
 
-  // Daftar stops
+  // Filter & Search khusus Rute
+  const rq = norm($('ruteSearch').value);
+  const its = itsAll.filter(i => {
+    if (ruteFilter !== 'all' && i.status !== ruteFilter) return false;
+    if (rq && !norm(i.nama + ' ' + i.area + ' ' + i.catatan).includes(rq)) return false;
+    return true;
+  });
+
   const wrap = $('stopsWrap');
   if (!its.length) {
-    wrap.innerHTML = `<div class="card meta">Belum ada tujuan di plotingan ini.</div>`;
+    wrap.innerHTML = `<div class="card meta">Tidak ada tujuan yang cocok dengan filter/pencarian.</div>`;
     return;
   }
 
@@ -474,7 +528,7 @@ async function updateItem(plot, itemId, status, remainingCount) {
     });
 
     if (res.auto_finished) {
-      showThanksModal(res.team || session.actors || []);
+      showThanksModal(res.team || session.actors || [], '');
       return;
     }
     if (res.waiting_acc_count > 0) {
@@ -492,12 +546,13 @@ async function handleFinishManual(plot, cDone, cTunda, cBelum) {
   const msg = `Akhiri pengiriman "${plot.nama_rute}" sekarang?\n\nRingkasan: ${cDone} Terkirim, ${cTunda} Tunda, ${cBelum} Belum.\n\nJika masih ada yang Tunda/Belum, status berubah jadi "Belum Tuntas" agar bisa dilanjutkan tim lain.`;
   if (!confirm(msg)) return;
   try {
+    const waText = (cTunda + cBelum > 0) ? buildWaSummary(plot) : '';
     const res = await api('/api/finish-route', 'POST', {
       plotting_id: plot.id,
       device_token: getDeviceToken(),
       actor_names: session.actors || []
     });
-    showThanksModal(res.team || session.actors || []);
+    showThanksModal(res.team || session.actors || [], waText);
   } catch (e) {
     toast(e.message, 'err');
   }
@@ -512,7 +567,7 @@ async function cancelReq(id) {
       actor_names: session.actors || []
     });
     if (res.auto_finished) {
-      showThanksModal(res.team || session.actors || []);
+      showThanksModal(res.team || session.actors || [], '');
       return;
     }
     toast('Pengajuan dibatalkan.');
@@ -522,10 +577,14 @@ async function cancelReq(id) {
   }
 }
 
-function showThanksModal(team) {
+function showThanksModal(team, waText) {
   const names = (team || []).filter(Boolean).join(', ') || 'Tim Pengantar';
+  lastWaSummary = waText || '';
   $('thanksTitle').textContent = `Terima kasih, ${names}!`;
-  $('thanksDesc').textContent = 'Perjalanan sudah ditutup dan progres otomatis tersimpan di Dashboard.';
+  $('thanksDesc').textContent = lastWaSummary
+    ? 'Perjalanan ditutup sebagai Belum Tuntas. Kamu bisa langsung menyalin daftar sisa untuk dikirim ke WA.'
+    : 'Perjalanan sudah selesai dan progres otomatis tersimpan di Dashboard.';
+  $('btnThanksCopy').classList.toggle('hidden', !lastWaSummary);
   $('thanksModal').classList.remove('hidden');
 }
 
@@ -602,7 +661,16 @@ function checkReqDup() {
 // ===== LISTENERS =====
 $('navRute').onclick = () => switchTab('rute');
 $('navDash').onclick = () => switchTab('dashboard');
+$('ruteSearch').oninput = renderRute;
 $('dashSearch').oninput = renderDashboard;
+
+document.querySelectorAll('[data-rf]').forEach(b => {
+  b.onclick = () => {
+    ruteFilter = b.dataset.rf;
+    document.querySelectorAll('[data-rf]').forEach(x => x.classList.toggle('active', x === b));
+    renderRute();
+  };
+});
 
 document.querySelectorAll('[data-df]').forEach(b => {
   b.onclick = () => {
@@ -633,13 +701,13 @@ $('btnRqSend').onclick = async () => {
   } catch (e) { toast(e.message, 'err'); }
 };
 
+$('btnThanksCopy').onclick = () => copyWaText(lastWaSummary);
 $('btnThanksOk').onclick = async () => {
   $('thanksModal').classList.add('hidden');
   switchTab('dashboard');
   await loadState();
 };
 
-// Auto-sinkron ringan tiap 15 detik (dijeda saat modal/input terbuka)
 function startPolling() {
   clearInterval(pollTimer);
   pollTimer = setInterval(() => {
