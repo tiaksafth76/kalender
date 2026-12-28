@@ -1,0 +1,658 @@
+<!doctype html>
+<html lang="id">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Rute & Dashboard — Checklist Antar Kalender</title>
+  <style>
+    :root {
+      --bg: #f6f7f9;
+      --card: #ffffff;
+      --ink: #111827;
+      --muted: #6b7280;
+      --line: #e5e7eb;
+      --brand: #0f766e;
+      --brand-dark: #115e59;
+      --brand-soft: #ccfbf1;
+      --ok: #15803d;
+      --ok-soft: #dcfce7;
+      --warn: #b45309;
+      --warn-soft: #fef3c7;
+      --bad: #b91c1c;
+      --bad-soft: #fee2e2;
+      --info: #1d4ed8;
+      --info-soft: #dbeafe;
+      --radius: 14px;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      background: var(--bg);
+      color: var(--ink);
+      line-height: 1.45;
+    }
+    .wrap { max-width: 760px; margin: 0 auto; padding: 14px 14px 70px; }
+    header {
+      display: flex; align-items: center; justify-content: space-between;
+      gap: 10px; padding: 6px 0 12px;
+    }
+    .brand-title { font-size: 17px; font-weight: 800; letter-spacing: -0.02em; }
+    .brand-sub { font-size: 12px; color: var(--muted); }
+    .btn-link {
+      background: #fff; border: 1px solid var(--line); color: var(--ink);
+      padding: 8px 11px; border-radius: 10px; font-size: 12.5px; font-weight: 700;
+      cursor: pointer; text-decoration: none; white-space: nowrap;
+    }
+    .nav { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-bottom: 12px; }
+    .nav button {
+      padding: 11px; border-radius: 12px; border: 1px solid var(--line);
+      background: #fff; font-size: 14px; font-weight: 800; cursor: pointer;
+    }
+    .nav button.active { background: var(--brand); color: #fff; border-color: var(--brand); }
+    .card {
+      background: var(--card); border: 1px solid var(--line);
+      border-radius: var(--radius); padding: 15px; margin-bottom: 12px;
+      box-shadow: 0 1px 2px rgba(0,0,0,0.03);
+    }
+    h2 { margin: 0 0 8px; font-size: 16px; }
+    label { display: block; font-size: 12px; font-weight: 600; color: var(--muted); margin: 8px 0 4px; }
+    input, select, textarea {
+      width: 100%; padding: 10px 12px; border: 1px solid var(--line);
+      border-radius: 10px; font-size: 14px; background: #fff; color: var(--ink);
+    }
+    .grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+    @media (max-width: 520px) { .grid2 { grid-template-columns: 1fr; } }
+    .kpi-grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; margin-bottom: 10px; }
+    @media (max-width: 520px) { .kpi-grid { grid-template-columns: repeat(2, 1fr); } }
+    .kpi { border: 1px solid var(--line); border-radius: 12px; padding: 10px; text-align: center; background: #fff; }
+    .kpi-num { font-size: 22px; font-weight: 900; }
+    .kpi-lbl { font-size: 11px; color: var(--muted); font-weight: 700; text-transform: uppercase; }
+    .progress { height: 10px; background: #e5e7eb; border-radius: 999px; overflow: hidden; margin-top: 6px; }
+    .progress > div { height: 100%; background: var(--ok); transition: width .25s ease; }
+    .chips { display: flex; gap: 6px; flex-wrap: wrap; margin-bottom: 10px; }
+    .chip {
+      padding: 7px 11px; border-radius: 999px; border: 1px solid var(--line);
+      background: #fff; font-size: 12px; font-weight: 700; cursor: pointer;
+    }
+    .chip.active { background: var(--ink); color: #fff; border-color: var(--ink); }
+    .chip:disabled { opacity: 0.45; cursor: not-allowed; }
+    .btn {
+      display: inline-flex; align-items: center; justify-content: center; gap: 5px;
+      padding: 10px 12px; border-radius: 10px; border: 1px solid transparent;
+      font-size: 13px; font-weight: 700; cursor: pointer; text-decoration: none;
+    }
+    .btn-primary { background: var(--brand); color: #fff; }
+    .btn-ok { background: var(--ok); color: #fff; }
+    .btn-warn { background: var(--warn); color: #fff; }
+    .btn-danger { background: var(--bad); color: #fff; }
+    .btn-ghost { background: #fff; border-color: var(--line); color: var(--ink); }
+    .btn-sm { padding: 7px 10px; font-size: 12px; border-radius: 8px; }
+    .btn:disabled { opacity: 0.45; cursor: not-allowed; }
+    .stop {
+      border: 1px solid var(--line); border-radius: 12px; padding: 12px;
+      margin-bottom: 10px; background: #fff;
+    }
+    .stop.done { background: #f8fafc; border-color: #d1fae5; }
+    .stop-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 8px; }
+    .stop-name { font-size: 15px; font-weight: 800; }
+    .meta { font-size: 12px; color: var(--muted); }
+    .badge {
+      display: inline-block; padding: 3px 8px; border-radius: 999px;
+      font-size: 11px; font-weight: 700; white-space: nowrap;
+    }
+    .b-rumah { background: #f3f4f6; color: #374151; }
+    .b-lembaga { background: var(--info-soft); color: var(--info); }
+    .b-ok { background: var(--ok-soft); color: var(--ok); }
+    .b-warn { background: var(--warn-soft); color: var(--warn); }
+    .b-dalam { background: var(--info-soft); color: var(--info); }
+    .b-tersedia { background: var(--brand-soft); color: var(--brand-dark); }
+    .b-pending { background: #f3e8ff; color: #6b21a8; }
+    .actions { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 10px; }
+    .alert { padding: 10px 12px; border-radius: 10px; font-size: 13px; margin-bottom: 10px; }
+    .alert-err { background: var(--bad-soft); color: var(--bad); }
+    .alert-ok { background: var(--ok-soft); color: var(--ok); }
+    .alert-warn { background: var(--warn-soft); color: var(--warn); }
+    .dup-warn { font-size: 12px; color: var(--warn); background: var(--warn-soft); padding: 7px 10px; border-radius: 8px; margin-top: 6px; }
+    .table-wrap { overflow-x: auto; }
+    table { width: 100%; border-collapse: collapse; font-size: 12.5px; }
+    th, td { text-align: left; padding: 8px 6px; border-bottom: 1px solid var(--line); vertical-align: top; }
+    th { font-size: 11px; text-transform: uppercase; color: var(--muted); }
+    .hidden { display: none !important; }
+    .modal-bg {
+      position: fixed; inset: 0; background: rgba(0,0,0,0.45);
+      display: flex; align-items: center; justify-content: center; padding: 16px; z-index: 99;
+    }
+    .sync-dot { font-size: 11px; color: var(--muted); }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <header>
+      <div>
+        <div class="brand-title">Checklist Antar Kalender</div>
+        <div class="brand-sub" id="sessionLabel">Mode Pantau</div>
+      </div>
+      <a class="btn-link" href="/index.html">Keluar / Ganti Tim</a>
+    </header>
+
+    <div class="nav">
+      <button id="navRute" type="button">Rute Saya</button>
+      <button id="navDash" type="button">Dashboard</button>
+    </div>
+
+    <div id="toast" class="alert hidden"></div>
+
+    <!-- TAB RUTE -->
+    <section id="secRute">
+      <div class="card">
+        <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; margin-bottom:8px;">
+          <h2 style="margin:0;">Pilih Plotingan Aktif</h2>
+          <span class="sync-dot" id="syncStatus">Auto-sinkron aktif</span>
+        </div>
+        <div id="plotChips" class="chips"></div>
+        <div id="ruteSummary"></div>
+      </div>
+
+      <div id="pendingReqBanner" class="card hidden"></div>
+      <div id="stopsWrap"></div>
+    </section>
+
+    <!-- TAB DASHBOARD -->
+    <section id="secDash" class="hidden">
+      <div class="card">
+        <div class="kpi-grid">
+          <div class="kpi"><div class="kpi-num" id="kpiTotal">0</div><div class="kpi-lbl">Total</div></div>
+          <div class="kpi"><div class="kpi-num" style="color:var(--ok);" id="kpiDone">0</div><div class="kpi-lbl">Terkirim</div></div>
+          <div class="kpi"><div class="kpi-num" style="color:var(--warn);" id="kpiTunda">0</div><div class="kpi-lbl">Tunda</div></div>
+          <div class="kpi"><div class="kpi-num" style="color:var(--muted);" id="kpiBelum">0</div><div class="kpi-lbl">Belum</div></div>
+        </div>
+        <div class="meta" id="kpiPctText">Progres keseluruhan: 0%</div>
+        <div class="progress"><div id="kpiBar" style="width:0%;"></div></div>
+      </div>
+
+      <div class="card">
+        <h2>Status Plotingan</h2>
+        <div id="dashPlots" class="grid2"></div>
+      </div>
+
+      <div class="card">
+        <h2>Pantauan Pengantaran</h2>
+        <div class="chips" id="dashFilterChips">
+          <button class="chip active" data-df="all" type="button">Semua</button>
+          <button class="chip" data-df="terkirim" type="button">Terkirim</button>
+          <button class="chip" data-df="tunda" type="button">Tunda</button>
+          <button class="chip" data-df="belum" type="button">Belum</button>
+        </div>
+        <input id="dashSearch" placeholder="Cari nama tujuan / area..." style="margin-bottom:10px;" />
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr><th>Tujuan</th><th>Plotingan</th><th>Status</th><th>Oleh & Waktu</th></tr>
+            </thead>
+            <tbody id="dashTable"></tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+  </div>
+
+  <!-- MODAL AJUKAN TUJUAN -->
+  <div id="reqModal" class="modal-bg hidden">
+    <div class="card" style="width:100%;max-width:440px;margin:0;">
+      <h2>Ajukan Tujuan Tambahan</h2>
+      <div class="meta" style="margin-bottom:8px;">Pengajuan akan masuk ke antrean <b>ACC Koordinator</b>.</div>
+      <label>Jenis</label>
+      <select id="rqJenis"><option value="rumah">Rumah</option><option value="lembaga">Lembaga</option></select>
+      <label>Nama Tujuan</label>
+      <input id="rqNama" placeholder="Contoh: Ibu Siti / TPQ Al-Huda" />
+      <div id="rqDupWarn" class="dup-warn hidden"></div>
+      <label>Area / Patokan</label>
+      <input id="rqArea" placeholder="Contoh: RT 03 RW 02" />
+      <div class="grid2">
+        <div><label>No. WA (Opsional)</label><input id="rqWa" placeholder="0812..." /></div>
+        <div><label>Jumlah Kalender</label><input id="rqJml" type="number" min="1" value="1" /></div>
+      </div>
+      <label>Catatan (Opsional)</label>
+      <input id="rqCatatan" placeholder="Catatan untuk Koordinator" />
+      <div class="actions">
+        <button id="btnRqSend" class="btn btn-primary btn-sm" type="button">Kirim ke Koordinator</button>
+        <button id="btnRqCancel" class="btn btn-ghost btn-sm" type="button">Batal</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- MODAL TERIMA KASIH -->
+  <div id="thanksModal" class="modal-bg hidden">
+    <div class="card" style="width:100%;max-width:400px;margin:0;text-align:center;">
+      <div style="font-size:36px;">🎉</div>
+      <h2 id="thanksTitle" style="margin-top:6px;">Terima kasih!</h2>
+      <div class="meta" id="thanksDesc" style="margin-bottom:14px;">Pengantaran telah selesai tercatat.</div>
+      <button id="btnThanksOk" class="btn btn-primary" type="button" style="width:100%;">Lihat Dashboard</button>
+    </div>
+  </div>
+
+<script>
+const $ = id => document.getElementById(id);
+const esc = s => String(s ?? '').replace(/[&<>"']/g, m => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[m]));
+const norm = s => String(s || '').trim().toLowerCase();
+
+function getDeviceToken() {
+  let t = localStorage.getItem('kalender_device_token');
+  if (!t) {
+    t = 'dev_' + Math.random().toString(36).slice(2) + '_' + Date.now().toString(36);
+    localStorage.setItem('kalender_device_token', t);
+  }
+  return t;
+}
+
+function loadSession() {
+  try { return JSON.parse(localStorage.getItem('kalender_session') || 'null'); }
+  catch { return null; }
+}
+
+const params = new URLSearchParams(location.search);
+let session = loadSession() || { mode: 'viewer', actors: [], kendaraan: '' };
+let activeTab = params.get('tab') || (session.mode === 'courier' ? 'rute' : 'dashboard');
+let activePlotId = Number(params.get('plot') || session.activePlotId || 0);
+let dashFilter = 'all';
+let state = { plottings: [], items: [], item_requests: [] };
+let pollTimer = null;
+
+function toast(msg, type = 'ok') {
+  const el = $('toast');
+  el.textContent = msg;
+  el.className = 'alert ' + (type === 'err' ? 'alert-err' : (type === 'warn' ? 'alert-warn' : 'alert-ok'));
+  el.classList.remove('hidden');
+  clearTimeout(window.__tt);
+  window.__tt = setTimeout(() => el.classList.add('hidden'), 5000);
+}
+
+async function api(url, method = 'GET', body = null) {
+  const res = await fetch(url, {
+    method,
+    headers: { 'Content-Type': 'application/json' },
+    body: body ? JSON.stringify(body) : null
+  });
+  const data = await res.json().catch(() => ({ ok: false, error: 'Respon server tidak valid.' }));
+  if (!res.ok || data.ok === false) throw new Error(data.error || 'Terjadi kesalahan.');
+  return data;
+}
+
+function switchTab(tab) {
+  activeTab = tab;
+  $('navRute').classList.toggle('active', tab === 'rute');
+  $('navDash').classList.toggle('active', tab === 'dashboard');
+  $('secRute').classList.toggle('hidden', tab !== 'rute');
+  $('secDash').classList.toggle('hidden', tab !== 'dashboard');
+}
+
+function renderSessionHeader() {
+  if (session.mode === 'courier' && session.actors?.length) {
+    $('sessionLabel').textContent = `Tim: ${session.actors.join(', ')} • ${session.kendaraan || '-'}`;
+  } else {
+    $('sessionLabel').textContent = 'Mode Pantau (Baca Saja)';
+  }
+}
+
+async function loadState(silent = false) {
+  try {
+    const token = getDeviceToken();
+    const actors = (session.actors || []).join(',');
+    state = await api(`/api/state?device_token=${encodeURIComponent(token)}&actors=${encodeURIComponent(actors)}`);
+
+    if (!activePlotId || !state.plottings.some(p => p.id === activePlotId)) {
+      const mine = state.plottings.find(p => p.is_mine);
+      activePlotId = mine ? mine.id : (state.plottings[0]?.id || 0);
+    }
+
+    renderRute();
+    renderDashboard();
+    if (silent) $('syncStatus').textContent = 'Tersinkron baru saja';
+  } catch (e) {
+    if (!silent) toast(e.message, 'err');
+  }
+}
+
+function plotBadge(st) {
+  if (st === 'dalam_pengiriman') return `<span class="badge b-dalam">Dalam Pengiriman</span>`;
+  if (st === 'belum_tuntas') return `<span class="badge b-warn">Belum Tuntas</span>`;
+  if (st === 'selesai') return `<span class="badge b-ok">Selesai</span>`;
+  return `<span class="badge b-tersedia">Tersedia</span>`;
+}
+
+function renderRute() {
+  const chips = $('plotChips');
+  if (!state.plottings.length) {
+    chips.innerHTML = `<span class="meta">Belum ada plotingan.</span>`;
+    $('ruteSummary').innerHTML = '';
+    $('stopsWrap').innerHTML = '';
+    $('pendingReqBanner').classList.add('hidden');
+    return;
+  }
+
+  chips.innerHTML = state.plottings.map(p => {
+    const lockedOther = p.status === 'dalam_pengiriman' && !p.is_mine;
+    const isAct = p.id === activePlotId;
+    return `
+      <button class="chip ${isAct ? 'active' : ''}" type="button"
+        data-pid="${p.id}" ${lockedOther ? 'disabled title="Sedang diantar tim lain"' : ''}>
+        ${esc(p.nama_rute)} ${lockedOther ? '🔒' : (p.is_mine ? '•' : '')}
+      </button>
+    `;
+  }).join('');
+  chips.querySelectorAll('[data-pid]').forEach(b => {
+    b.onclick = () => { activePlotId = Number(b.dataset.pid); renderRute(); };
+  });
+
+  const plot = state.plottings.find(p => p.id === activePlotId);
+  if (!plot) return;
+
+  const its = state.items.filter(i => i.plotting_id === plot.id);
+  const order = { belum: 0, tunda: 1, terkirim: 2 };
+  its.sort((a, b) => (order[a.status] ?? 9) - (order[b.status] ?? 9) || (a.urutan - b.urutan) || (a.id - b.id));
+
+  const cTerkirim = its.filter(i => i.status === 'terkirim').length;
+  const cTunda = its.filter(i => i.status === 'tunda').length;
+  const cBelum = its.filter(i => i.status === 'belum').length;
+  const canEdit = plot.is_mine && session.mode === 'courier';
+
+  const team = [plot.petugas, plot.petugas_2, plot.petugas_3].filter(Boolean).join(', ');
+  $('ruteSummary').innerHTML = `
+    <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;">
+      <div>
+        <div style="font-weight:800;">${esc(plot.nama_rute)} ${plotBadge(plot.status)}</div>
+        <div class="meta">${esc(plot.area || '-')} • ${cTerkirim} Terkirim, ${cTunda} Tunda, ${cBelum} Belum</div>
+        ${team ? `<div class="meta">Tim aktif: <b>${esc(team)}</b> (${esc(plot.kendaraan || '-')})</div>` : ''}
+      </div>
+      ${canEdit ? `
+        <div style="display:flex;gap:6px;flex-wrap:wrap;">
+          <button class="btn btn-primary btn-sm" id="btnOpenReq" type="button">+ Ajukan Tujuan</button>
+          <button class="btn btn-warn btn-sm" id="btnFinishManual" type="button">Akhiri Sementara</button>
+        </div>
+      ` : `<div class="meta">${plot.status === 'dalam_pengiriman' ? '🔒 Terkunci milik tim lain.' : 'Mode baca saja.'}</div>`}
+    </div>
+  `;
+
+  if (canEdit) {
+    $('btnOpenReq').onclick = () => {
+      $('rqNama').value = ''; $('rqArea').value = ''; $('rqWa').value = ''; $('rqCatatan').value = ''; $('rqJml').value = '1';
+      $('rqDupWarn').classList.add('hidden');
+      $('reqModal').classList.remove('hidden');
+    };
+    $('btnFinishManual').onclick = () => handleFinishManual(plot, cTerkirim, cTunda, cBelum);
+  }
+
+  // Pending / Rejected requests untuk plotingan ini
+  const pReqs = state.item_requests.filter(r => r.plotting_id === plot.id);
+  const banner = $('pendingReqBanner');
+  if (pReqs.length) {
+    banner.classList.remove('hidden');
+    banner.innerHTML = `
+      <div style="font-weight:800;font-size:13px;margin-bottom:6px;">Status Pengajuan Tujuan Tambahan</div>
+      ${pReqs.map(r => `
+        <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;padding:6px 0;border-bottom:1px solid var(--line);font-size:12.5px;">
+          <div>
+            <b>${esc(r.nama)}</b> (${r.jumlah} pcs) •
+            ${r.status === 'pending' ? `<span class="badge b-pending">Menunggu ACC Koor</span>` : `<span class="badge b-warn">Ditolak: ${esc(r.admin_note || '-')}</span>`}
+          </div>
+          ${(r.status === 'pending' && canEdit) ? `<button class="btn btn-ghost btn-sm" data-cancelreq="${r.id}" type="button">Batalkan</button>` : ''}
+        </div>
+      `).join('')}
+    `;
+    banner.querySelectorAll('[data-cancelreq]').forEach(b => {
+      b.onclick = () => cancelReq(Number(b.dataset.cancelreq));
+    });
+  } else {
+    banner.classList.add('hidden');
+  }
+
+  // Daftar stops
+  const wrap = $('stopsWrap');
+  if (!its.length) {
+    wrap.innerHTML = `<div class="card meta">Belum ada tujuan di plotingan ini.</div>`;
+    return;
+  }
+
+  wrap.innerHTML = its.map(i => {
+    const isLembaga = i.jenis === 'lembaga';
+    const isDone = i.status === 'terkirim';
+    const isPicked = String(i.petugas_nama || '').includes('Diambil Sendiri');
+    const waDigits = String(i.no_wa || '').replace(/[^0-9]/g, '');
+    const waUrl = waDigits ? `https://wa.me/${waDigits.startsWith('0') ? '62' + waDigits.slice(1) : waDigits}` : '';
+    const mapsUrl = isLembaga ? `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(i.nama + ' ' + (i.area || '') + ' ' + (plot.area || ''))}` : '';
+
+    return `
+      <div class="stop ${isDone ? 'done' : ''}">
+        <div class="stop-head">
+          <div>
+            <div class="stop-name">${esc(i.nama)}</div>
+            <div class="meta">${esc(i.area || 'Tanpa keterangan area')} • <b>${i.jumlah} kalender</b></div>
+            ${i.catatan ? `<div class="meta">Catatan: ${esc(i.catatan)}</div>` : ''}
+            ${isDone && i.waktu_update ? `<div class="meta">Selesai: ${esc(i.waktu_update)} • ${esc(i.petugas_nama || '-')}</div>` : ''}
+          </div>
+          <div style="display:flex;flex-direction:column;align-items:flex-end;gap:4px;">
+            <span class="badge ${isLembaga ? 'b-lembaga' : 'b-rumah'}">${isLembaga ? 'Lembaga' : 'Rumah'}</span>
+            ${isPicked ? `<span class="badge b-ok">Diambil Sendiri</span>` : (isDone ? `<span class="badge b-ok">Terkirim</span>` : (i.status === 'tunda' ? `<span class="badge b-warn">Tunda</span>` : ''))}
+          </div>
+        </div>
+        <div class="actions">
+          ${mapsUrl ? `<a class="btn btn-ghost btn-sm" href="${mapsUrl}" target="_blank" rel="noopener">Maps</a>` : ''}
+          ${waUrl ? `<a class="btn btn-ghost btn-sm" href="${waUrl}" target="_blank" rel="noopener">WA</a>` : ''}
+          ${canEdit && !isDone ? `
+            <button class="btn btn-ok btn-sm" type="button" data-upd="${i.id}" data-st="terkirim">Terkirim</button>
+            <button class="btn btn-warn btn-sm" type="button" data-upd="${i.id}" data-st="tunda">Tunda</button>
+          ` : ''}
+        </div>
+      </div>
+    `;
+  }).join('');
+
+  wrap.querySelectorAll('[data-upd]').forEach(b => {
+    b.onclick = () => updateItem(plot, Number(b.dataset.upd), b.dataset.st, cTunda + cBelum);
+  });
+}
+
+async function updateItem(plot, itemId, status, remainingCount) {
+  let catatan = '';
+  if (status === 'tunda') {
+    const c = prompt('Catatan tunda (opsional):', 'Rumah kosong / ditunda');
+    if (c === null) return;
+    catatan = c;
+  } else if (status === 'terkirim' && remainingCount === 1) {
+    const ok = confirm('Ini tujuan terakhir di plotingan ini. Tandai Terkirim & otomatis selesaikan perjalanan?');
+    if (!ok) return;
+  }
+
+  try {
+    const res = await api('/api/update-item', 'POST', {
+      id: itemId,
+      status,
+      catatan,
+      device_token: getDeviceToken(),
+      actor_names: session.actors || []
+    });
+
+    if (res.auto_finished) {
+      showThanksModal(res.team || session.actors || []);
+      return;
+    }
+    if (res.waiting_acc_count > 0) {
+      toast(`Semua tujuan lama Terkirim! Auto-akhiri ditahan sementara menunggu ACC Koordinator (${res.waiting_acc_count} tujuan tambahan).`, 'warn');
+    } else {
+      toast(status === 'terkirim' ? 'Ditandai Terkirim.' : 'Ditandai Tunda.');
+    }
+    await loadState();
+  } catch (e) {
+    toast(e.message, 'err');
+  }
+}
+
+async function handleFinishManual(plot, cDone, cTunda, cBelum) {
+  const msg = `Akhiri pengiriman "${plot.nama_rute}" sekarang?\n\nRingkasan: ${cDone} Terkirim, ${cTunda} Tunda, ${cBelum} Belum.\n\nJika masih ada yang Tunda/Belum, status berubah jadi "Belum Tuntas" agar bisa dilanjutkan tim lain.`;
+  if (!confirm(msg)) return;
+  try {
+    const res = await api('/api/finish-route', 'POST', {
+      plotting_id: plot.id,
+      device_token: getDeviceToken(),
+      actor_names: session.actors || []
+    });
+    showThanksModal(res.team || session.actors || []);
+  } catch (e) {
+    toast(e.message, 'err');
+  }
+}
+
+async function cancelReq(id) {
+  if (!confirm('Batalkan pengajuan tujuan tambahan ini?')) return;
+  try {
+    const res = await api('/api/cancel-request', 'POST', {
+      id,
+      device_token: getDeviceToken(),
+      actor_names: session.actors || []
+    });
+    if (res.auto_finished) {
+      showThanksModal(res.team || session.actors || []);
+      return;
+    }
+    toast('Pengajuan dibatalkan.');
+    await loadState();
+  } catch (e) {
+    toast(e.message, 'err');
+  }
+}
+
+function showThanksModal(team) {
+  const names = (team || []).filter(Boolean).join(', ') || 'Tim Pengantar';
+  $('thanksTitle').textContent = `Terima kasih, ${names}!`;
+  $('thanksDesc').textContent = 'Perjalanan sudah ditutup dan progres otomatis tersimpan di Dashboard.';
+  $('thanksModal').classList.remove('hidden');
+}
+
+function renderDashboard() {
+  const total = state.items.reduce((s, i) => s + Number(i.jumlah || 1), 0);
+  const done = state.items.filter(i => i.status === 'terkirim').reduce((s, i) => s + Number(i.jumlah || 1), 0);
+  const tunda = state.items.filter(i => i.status === 'tunda').reduce((s, i) => s + Number(i.jumlah || 1), 0);
+  const belum = state.items.filter(i => i.status === 'belum').reduce((s, i) => s + Number(i.jumlah || 1), 0);
+  const pct = total ? Math.round((done / total) * 100) : 0;
+
+  $('kpiTotal').textContent = total;
+  $('kpiDone').textContent = done;
+  $('kpiTunda').textContent = tunda;
+  $('kpiBelum').textContent = belum;
+  $('kpiPctText').textContent = `Progres keseluruhan: ${pct}%`;
+  $('kpiBar').style.width = pct + '%';
+
+  $('dashPlots').innerHTML = state.plottings.map(p => {
+    const its = state.items.filter(i => i.plotting_id === p.id);
+    const pt = its.reduce((s, i) => s + Number(i.jumlah || 1), 0);
+    const pd = its.filter(i => i.status === 'terkirim').reduce((s, i) => s + Number(i.jumlah || 1), 0);
+    const team = [p.petugas, p.petugas_2, p.petugas_3].filter(Boolean).join(', ');
+    return `
+      <div class="stop" style="margin:0;">
+        <div class="stop-head">
+          <div style="font-weight:800;">${esc(p.nama_rute)}</div>
+          ${plotBadge(p.status)}
+        </div>
+        <div class="meta">${pd}/${pt} kalender terkirim</div>
+        ${team ? `<div class="meta">Tim: <b>${esc(team)}</b></div>` : ''}
+        ${p.waktu_ambil ? `<div class="meta">${esc(p.waktu_ambil)} → ${esc(p.waktu_selesai || 'Berjalan')}</div>` : ''}
+      </div>
+    `;
+  }).join('') || `<div class="meta">Belum ada plotingan.</div>`;
+
+  const q = norm($('dashSearch').value);
+  const rows = state.items.filter(i => {
+    if (dashFilter !== 'all' && i.status !== dashFilter) return false;
+    if (q && !norm(i.nama + ' ' + i.area).includes(q)) return false;
+    return true;
+  });
+
+  $('dashTable').innerHTML = rows.map(i => {
+    const pName = state.plottings.find(p => p.id === i.plotting_id)?.nama_rute || '-';
+    const isPicked = String(i.petugas_nama || '').includes('Diambil Sendiri');
+    const st = i.status === 'terkirim'
+      ? `<span class="badge b-ok">${isPicked ? 'Diambil Sendiri' : 'Terkirim'}</span>`
+      : (i.status === 'tunda' ? `<span class="badge b-warn">Tunda</span>` : `<span class="badge b-tersedia">Belum</span>`);
+    return `
+      <tr>
+        <td><b>${esc(i.nama)}</b><div class="meta">${esc(i.jenis)} • ${esc(i.area || '-')} • ${i.jumlah} pcs</div></td>
+        <td>${esc(pName)}</td>
+        <td>${st}${i.catatan ? `<div class="meta">${esc(i.catatan)}</div>` : ''}</td>
+        <td class="meta">${esc(i.petugas_nama || '-')}<br/>${esc(i.waktu_update || '-')}</td>
+      </tr>
+    `;
+  }).join('') || `<tr><td colspan="4" class="meta">Tidak ada data cocok.</td></tr>`;
+}
+
+function checkReqDup() {
+  const n = norm($('rqNama').value);
+  const el = $('rqDupWarn');
+  if (!n || n.length < 3) return el.classList.add('hidden');
+  const hit = state.items.find(i => norm(i.nama) === n || (norm(i.nama).includes(n) && i.plotting_id === activePlotId));
+  if (hit) {
+    const pn = state.plottings.find(p => p.id === hit.plotting_id)?.nama_rute || '-';
+    el.textContent = `Peringatan duplikat: "${hit.nama}" sudah ada di ${pn}. Pastikan bukan tujuan yang sama.`;
+    el.classList.remove('hidden');
+  } else {
+    el.classList.add('hidden');
+  }
+}
+
+// ===== LISTENERS =====
+$('navRute').onclick = () => switchTab('rute');
+$('navDash').onclick = () => switchTab('dashboard');
+$('dashSearch').oninput = renderDashboard;
+
+document.querySelectorAll('[data-df]').forEach(b => {
+  b.onclick = () => {
+    dashFilter = b.dataset.df;
+    document.querySelectorAll('[data-df]').forEach(x => x.classList.toggle('active', x === b));
+    renderDashboard();
+  };
+});
+
+$('rqNama').oninput = checkReqDup;
+$('btnRqCancel').onclick = () => $('reqModal').classList.add('hidden');
+$('btnRqSend').onclick = async () => {
+  try {
+    await api('/api/request-item', 'POST', {
+      plotting_id: activePlotId,
+      device_token: getDeviceToken(),
+      actor_names: session.actors || [],
+      jenis: $('rqJenis').value,
+      nama: $('rqNama').value,
+      area: $('rqArea').value,
+      no_wa: $('rqWa').value,
+      jumlah: Number($('rqJml').value || 1),
+      catatan: $('rqCatatan').value
+    });
+    $('reqModal').classList.add('hidden');
+    toast('Pengajuan dikirim! Menunggu ACC Koordinator.');
+    await loadState();
+  } catch (e) { toast(e.message, 'err'); }
+};
+
+$('btnThanksOk').onclick = async () => {
+  $('thanksModal').classList.add('hidden');
+  switchTab('dashboard');
+  await loadState();
+};
+
+// Auto-sinkron ringan tiap 15 detik (dijeda saat modal/input terbuka)
+function startPolling() {
+  clearInterval(pollTimer);
+  pollTimer = setInterval(() => {
+    if (document.hidden) return;
+    const modalOpen = !$('reqModal').classList.contains('hidden') || !$('thanksModal').classList.contains('hidden');
+    const typing = ['INPUT', 'TEXTAREA', 'SELECT'].includes(document.activeElement?.tagName);
+    if (!modalOpen && !typing) loadState(true);
+  }, 15000);
+}
+
+renderSessionHeader();
+switchTab(activeTab);
+loadState().then(startPolling);
+</script>
+</body>
+</html>
