@@ -374,6 +374,24 @@
     </div>
   </div>
 
+  <!-- MODAL AMBIL SEBAGIAN / SUDAH DIAMBIL -->
+  <div id="pickedModal" class="hidden" style="position:fixed;inset:0;background:rgba(0,0,0,0.45);display:flex;align-items:center;justify-content:center;padding:16px;z-index:99;">
+    <div class="card" style="width:100%;max-width:420px;margin:0;">
+      <h2>Sudah Diambil / Ambil Sebagian</h2>
+      <div class="muted" id="pkInfo" style="margin-bottom:8px;"></div>
+      <input type="hidden" id="pkId" />
+      <label>Jumlah Kalender Diambil</label>
+      <input id="pkQty" type="number" min="1" value="1" />
+      <div class="muted" id="pkHint" style="margin-top:4px;"></div>
+      <label>Nama / Catatan Penerima</label>
+      <input id="pkNote" placeholder="Contoh: PO Bu Siti / Diambil sendiri" />
+      <div class="bar-top">
+        <button id="btnPkSave" class="btn btn-ok btn-sm" type="button">Simpan Pengambilan</button>
+        <button id="btnPkCancel" class="btn btn-ghost btn-sm" type="button">Batal</button>
+      </div>
+    </div>
+  </div>
+
 <script>
 const $ = id => document.getElementById(id);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, m => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[m]));
@@ -418,7 +436,7 @@ function toast(msg, type = 'ok') {
   el.className = 'alert ' + (type === 'err' ? 'alert-err' : 'alert-ok');
   el.classList.remove('hidden');
   clearTimeout(window.__tt);
-  window.__tt = setTimeout(() => el.classList.add('hidden'), 4500);
+  window.__tt = setTimeout(() => el.classList.add('hidden'), 5000);
 }
 
 async function api(url, method = 'GET', body = null, useAdmin = false) {
@@ -454,7 +472,6 @@ async function loadState() {
 
   state = await api('/api/state' + qs, 'GET', null, Boolean(adminPin));
 
-  // Auto-lanjut ke Rute jika buka halaman utama dan masih punya rute aktif
   const minePlot = state.plottings.find(p => p.is_mine);
   if (!firstLoadDone) {
     firstLoadDone = true;
@@ -626,7 +643,7 @@ function renderKoor() {
   const fPlot = Number($('kFilterPlot').value || 0);
   const filteredItems = state.items.filter(i => {
     if (fPlot && i.plotting_id !== fPlot) return false;
-    if (q && !norm(i.nama + ' ' + i.area).includes(q)) return false;
+    if (q && !norm(i.nama + ' ' + i.area + ' ' + i.catatan).includes(q)) return false;
     return true;
   });
 
@@ -638,7 +655,7 @@ function renderKoor() {
       : (i.status === 'tunda' ? `<span class="badge b-tunda">Tunda</span>` : `<span class="badge b-tersedia">Belum</span>`);
     return `
       <tr>
-        <td><b>${esc(i.nama)}</b><div class="muted">${esc(i.jenis)} • ${esc(i.area || '-')} • ${i.jumlah} pcs</div></td>
+        <td><b>${esc(i.nama)}</b><div class="muted">${esc(i.jenis)} • ${esc(i.area || '-')} • <b>${i.jumlah} pcs</b></div></td>
         <td>${esc(pName)}</td>
         <td>${stBadge}${i.catatan ? `<div class="muted">${esc(i.catatan)}</div>` : ''}</td>
         <td>
@@ -652,7 +669,7 @@ function renderKoor() {
     `;
   }).join('') || `<tr><td colspan="4" class="muted">Tidak ada tujuan ditemukan.</td></tr>`;
 
-  $('kItemsBody').querySelectorAll('[data-picked]').forEach(b => b.onclick = () => markPickedUp(Number(b.dataset.picked)));
+  $('kItemsBody').querySelectorAll('[data-picked]').forEach(b => b.onclick = () => openPickedModal(Number(b.dataset.picked)));
   $('kItemsBody').querySelectorAll('[data-unlock]').forEach(b => b.onclick = () => unlockItem(Number(b.dataset.unlock)));
   $('kItemsBody').querySelectorAll('[data-edit]').forEach(b => b.onclick = () => openEdit(Number(b.dataset.edit)));
   $('kItemsBody').querySelectorAll('[data-delitem]').forEach(b => b.onclick = () => deleteItem(Number(b.dataset.delitem)));
@@ -728,6 +745,21 @@ function updateDupWarn() {
   }
 }
 
+function openPickedModal(id) {
+  const i = state.items.find(x => x.id === id);
+  if (!i) return;
+  const maxQty = Math.max(1, Number(i.jumlah || 1));
+  $('pkId').value = i.id;
+  $('pkInfo').innerHTML = `Tujuan: <b>${esc(i.nama)}</b> (tersedia <b>${maxQty} kalender</b>)`;
+  $('pkQty').max = String(maxQty);
+  $('pkQty').value = String(maxQty);
+  $('pkHint').textContent = maxQty > 1
+    ? `Isi kurang dari ${maxQty} jika hanya diambil sebagian (otomatis dipisah jadi sisa Belum + catatan Terkirim).`
+    : 'Akan ditandai Terkirim (Diambil Sendiri) dan sinkron ke rute pengantar.';
+  $('pkNote').value = 'Diambil sendiri';
+  $('pickedModal').classList.remove('hidden');
+}
+
 async function approveReq(id) {
   try {
     await api('/api/admin/approve-request', 'POST', { id }, true);
@@ -742,15 +774,6 @@ async function rejectReq(id) {
   try {
     const res = await api('/api/admin/reject-request', 'POST', { id, admin_note: note }, true);
     toast(res.auto_finished ? 'Pengajuan ditolak dan plotingan otomatis selesai.' : 'Pengajuan ditolak.');
-    await loadState();
-  } catch (e) { toast(e.message, 'err'); }
-}
-
-async function markPickedUp(id) {
-  if (!confirm('Tandai tujuan ini sebagai SUDAH DIAMBIL SENDIRI? Status otomatis jadi Terkirim dan sinkron di rute pengantar.')) return;
-  try {
-    const res = await api('/api/admin/mark-picked-up', 'POST', { id, catatan: 'Diambil sendiri' }, true);
-    toast(res.auto_finished ? 'Ditandai Diambil Sendiri & plotingan otomatis Selesai!' : 'Ditandai Diambil Sendiri dan sudah sinkron ke rute.');
     await loadState();
   } catch (e) { toast(e.message, 'err'); }
 }
@@ -979,6 +1002,26 @@ $('btnEdSave').onclick = async () => {
     }, true);
     $('editModal').classList.add('hidden');
     toast('Tujuan diperbarui.');
+    await loadState();
+  } catch (e) { toast(e.message, 'err'); }
+};
+
+$('btnPkCancel').onclick = () => $('pickedModal').classList.add('hidden');
+$('btnPkSave').onclick = async () => {
+  try {
+    const res = await api('/api/admin/mark-picked-up', 'POST', {
+      id: Number($('pkId').value),
+      qty: Number($('pkQty').value),
+      catatan: $('pkNote').value.trim() || 'Diambil sendiri'
+    }, true);
+    $('pickedModal').classList.add('hidden');
+    if (res.split) {
+      toast(`Berhasil diambil ${res.taken} pcs (Terkirim). Sisa baris asli: ${res.remaining} pcs.`);
+    } else if (res.auto_finished) {
+      toast('Ditandai Diambil Sendiri & plotingan otomatis Selesai!');
+    } else {
+      toast('Ditandai Diambil Sendiri dan sudah sinkron ke rute.');
+    }
     await loadState();
   } catch (e) { toast(e.message, 'err'); }
 };
