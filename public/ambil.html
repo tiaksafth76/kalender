@@ -54,7 +54,9 @@
     input, select, textarea {
       width: 100%; padding: 10px 12px; border: 1px solid var(--line);
       border-radius: 10px; font-size: 14px; background: #fff; color: var(--ink);
+      font-family: inherit;
     }
+    textarea { resize: vertical; font-size: 12.5px; line-height: 1.4; }
     .grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
     @media (max-width: 520px) { .grid2 { grid-template-columns: 1fr; } }
     .tabs {
@@ -127,8 +129,17 @@
       position: fixed; inset: 0; background: rgba(0,0,0,0.45);
       display: flex; align-items: center; justify-content: center; padding: 16px; z-index: 99;
     }
-    .modal { width: 100%; max-width: 440px; max-height: 90vh; overflow-y: auto; }
+    .modal { width: 100%; max-width: 480px; max-height: 90vh; overflow-y: auto; }
     .sync-dot { font-size: 11px; color: var(--muted); }
+    .hint-box {
+      background: #f9fafb; border: 1px solid var(--line); border-radius: 10px;
+      padding: 8px 10px; font-size: 11.5px; color: var(--muted); margin-top: 6px;
+    }
+    .hint-box code { color: var(--ink); font-weight: 700; }
+    .danger-zone {
+      margin-top: 14px; padding: 10px 12px; border-radius: 10px;
+      border: 1px solid #fecaca; background: #fef2f2;
+    }
   </style>
 </head>
 <body>
@@ -153,7 +164,7 @@
     <section id="secLogin" class="card">
       <h2>Masuk Loket Pengambilan</h2>
       <div class="meta" style="margin-bottom:10px;">
-        Masukkan <b>PIN Loket</b> untuk Petugas Jaga, atau <b>PIN Koordinator</b> untuk akses koreksi penuh (Edit / Hapus / Status Bayar).
+        Masukkan <b>PIN Loket</b> untuk Petugas Jaga, atau <b>PIN Koordinator</b> untuk akses penuh (Import CSV / Edit / Hapus / Status Bayar).
       </div>
       <label for="inPetugas">Nama Petugas Jaga</label>
       <input id="inPetugas" placeholder="Contoh: Ibnu / Zahro" autocomplete="name" />
@@ -200,7 +211,10 @@
             <button class="chip" data-f="diambil" type="button">Diambil</button>
             <button class="chip hidden" id="chipBelumLunas" data-f="belum_lunas" type="button">Belum Lunas</button>
           </div>
-          <button id="btnOpenAdd" class="btn btn-primary btn-sm" type="button">+ Tambah</button>
+          <div style="display:flex; gap:6px;">
+            <button id="btnOpenImport" class="btn btn-ghost btn-sm hidden" type="button">Import CSV</button>
+            <button id="btnOpenAdd" class="btn btn-primary btn-sm" type="button">+ Tambah</button>
+          </div>
         </div>
         <input id="inSearch" placeholder="Cari nama, kamar, kelas, atau kode pesanan..." />
         <div class="meta" id="resultCount" style="margin-top:6px;"></div>
@@ -261,6 +275,42 @@
     </div>
   </div>
 
+  <!-- MODAL IMPORT CSV (KHUSUS KOORDINATOR) -->
+  <div id="modalImport" class="modal-bg hidden">
+    <div class="card modal">
+      <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:6px;">
+        <h2 style="margin:0;">Import CSV Data Loket</h2>
+        <button id="btnCloseImport" class="btn btn-ghost btn-sm" type="button">Tutup</button>
+      </div>
+      <label for="impKat">Target Kategori</label>
+      <select id="impKat">
+        <option value="santri_putra">Santri Putra</option>
+        <option value="santri_putri">Santri Putri</option>
+        <option value="smp">SMP</option>
+        <option value="po">PO</option>
+        <option value="sisa_bebas">Sisa Bebas</option>
+      </select>
+      <label for="impFile">Upload File CSV (opsional)</label>
+      <input id="impFile" type="file" accept=".csv,.txt,text/csv,text/plain" />
+      <label for="impText">Atau Tempel Langsung dari Excel / Google Sheets</label>
+      <textarea id="impText" rows="7" placeholder="Ahmad Fauzi,Al-Falah 2,1,lunas,&#10;Muhammad Raka,Al-Hidayah 1,2,belum_lunas,Titip wali&#10;Budi Santoso,8A,1,cod,Bayar di loket"></textarea>
+      <div class="hint-box">
+        Urutan kolom (baris judul opsional, pemisah <code>,</code> / <code>;</code> / Tab):<br />
+        <code>nama, kamar_kelas, jumlah, status_bayar, catatan</code><br />
+        Data ganda <code>(nama + kamar/kelas)</code> otomatis dilewati saat impor.
+      </div>
+      <div style="display:flex; gap:8px; margin-top:14px;">
+        <button id="btnSaveImport" class="btn btn-primary" style="flex:1;" type="button">Import Sekarang</button>
+      </div>
+
+      <div class="danger-zone">
+        <div style="font-size:12px; font-weight:800; color:#991b1b;">Bersihkan Tab Ini (Khusus Koordinator)</div>
+        <div class="meta" style="color:#7f1d1d; margin:3px 0 8px;">Menghapus seluruh data pada kategori terpilih di atas agar bisa impor ulang dari awal.</div>
+        <button id="btnClearCat" class="btn btn-danger btn-sm" type="button">Hapus Semua Data Tab Ini</button>
+      </div>
+    </div>
+  </div>
+
   <!-- MODAL AMBIL SEBAGIAN -->
   <div id="modalPartial" class="modal-bg hidden">
     <div class="card modal">
@@ -296,8 +346,8 @@
       cat: 'santri_putra',
       filter: 'all',
       search: '',
-      cache: {},      // kategori -> { items: [], fetchedAt: Date }
-      sisaInfo: null, // { pool_total, po_total, sisa_used, remaining }
+      cache: {},
+      sisaInfo: null,
       busyId: null,
       editId: null,
       partialItem: null
@@ -312,6 +362,10 @@
         .replace(/>/g, '&gt;')
         .replace(/"/g, '&quot;')
         .replace(/'/g, '&#39;');
+    }
+
+    function norm(s) {
+      return String(s || '').trim().toLowerCase();
     }
 
     function fmtWib(iso) {
@@ -333,7 +387,7 @@
       el.textContent = msg;
       el.classList.remove('hidden');
       clearTimeout(showToast._t);
-      showToast._t = setTimeout(() => el.classList.add('hidden'), 4200);
+      showToast._t = setTimeout(() => el.classList.add('hidden'), 5000);
     }
 
     async function api(path, opts = {}) {
@@ -353,11 +407,13 @@
     }
 
     function setLoggedIn(on) {
+      const isAdmin = on && state.role === 'admin';
       $('secLogin').classList.toggle('hidden', on);
       $('secMain').classList.toggle('hidden', !on);
       $('btnLogout').classList.toggle('hidden', !on);
       $('petugasLabel').textContent = on ? ('Petugas: ' + state.petugas) : 'Akses Khusus Panitia';
-      $('roleBadge').classList.toggle('hidden', !(on && state.role === 'admin'));
+      $('roleBadge').classList.toggle('hidden', !isAdmin);
+      $('btnOpenImport').classList.toggle('hidden', !isAdmin);
     }
 
     function updateItemInCache(cat, updatedItem) {
@@ -392,6 +448,14 @@
         }
         $('listWrap').innerHTML = '<div class="card alert alert-err">' + esc(e.message) + '</div>';
       }
+    }
+
+    function canPetugasCancel(it) {
+      if (state.role === 'admin') return true;
+      if (it.diambil_oleh && norm(it.diambil_oleh) !== norm(state.petugas)) return false;
+      const ms = it.diambil_at ? Date.parse(it.diambil_at) : 0;
+      if (!ms) return false;
+      return (Date.now() - ms) <= 10 * 60 * 1000;
     }
 
     function renderAll() {
@@ -463,6 +527,7 @@
         const isDone = it.status === 'diambil';
         const isPartial = it.status === 'sebagian';
         const isBusy = state.busyId === it.id;
+        const allowCancel = (isDone || isPartial) && canPetugasCancel(it);
 
         const statusBadge = isDone
           ? '<span class="badge b-ok">Diambil</span>'
@@ -504,8 +569,8 @@
                 ? `<button class="btn btn-warn btn-sm" data-act="sebagian" data-id="${it.id}" ${isBusy ? 'disabled' : ''} type="button">Sebagian</button>`
                 : ''
               }
-              ${(isDone || isPartial)
-                ? `<button class="btn btn-ghost btn-sm" data-act="batal" data-id="${it.id}" ${isBusy ? 'disabled' : ''} type="button">Batal</button>`
+              ${allowCancel
+                ? `<button class="btn btn-ghost btn-sm" data-act="batal" data-id="${it.id}" ${isBusy ? 'disabled' : ''} type="button">${isAdmin ? 'Batal' : 'Batal (10 mnt)'}</button>`
                 : ''
               }
               ${isAdmin
@@ -626,7 +691,7 @@
         renderAll();
       } catch (e) {
         state.pin = '';
-        showToast(e.status === 401 ? 'PIN salah.' : e.message, 'err');
+        showToast(e.message, 'err');
       } finally {
         $('btnLogin').disabled = false;
       }
@@ -755,6 +820,66 @@
         showToast(e.message, 'err');
       } finally {
         $('btnSaveForm').disabled = false;
+      }
+    });
+
+    // Modal import CSV & bersihkan tab (Koordinator)
+    $('btnOpenImport').addEventListener('click', () => {
+      $('impKat').value = state.cat;
+      $('impFile').value = '';
+      $('impText').value = '';
+      $('modalImport').classList.remove('hidden');
+    });
+    $('btnCloseImport').addEventListener('click', () => $('modalImport').classList.add('hidden'));
+    $('impFile').addEventListener('change', (e) => {
+      const file = e.target.files && e.target.files[0];
+      if (!file) return;
+      const reader = new FileReader();
+      reader.onload = () => { $('impText').value = String(reader.result || ''); };
+      reader.readAsText(file, 'utf-8');
+    });
+    $('btnSaveImport').addEventListener('click', async () => {
+      const kategori = $('impKat').value;
+      const text = $('impText').value.trim();
+      if (!text) return showToast('Upload file CSV atau tempel datanya dulu.', 'warn');
+      $('btnSaveImport').disabled = true;
+      try {
+        const data = await api('/api/pickups/import-csv', {
+          method: 'POST',
+          body: JSON.stringify({ kategori, text })
+        });
+        if (data.sisa_info) state.sisaInfo = data.sisa_info;
+        delete state.cache[kategori];
+        state.cat = kategori;
+        $('modalImport').classList.add('hidden');
+        const skipTxt = data.skipped_duplicates > 0 ? ` (${data.skipped_duplicates} duplikat dilewati)` : '';
+        const warnTxt = data.quota_warning ? ` • ${data.quota_warning}` : '';
+        showToast(`Berhasil impor ${data.imported} data ke ${CAT_LABELS[kategori]}${skipTxt}.${warnTxt}`, data.quota_warning ? 'warn' : 'ok');
+        await loadCategory(kategori, true);
+      } catch (e) {
+        showToast(e.message, 'err');
+      } finally {
+        $('btnSaveImport').disabled = false;
+      }
+    });
+    $('btnClearCat').addEventListener('click', async () => {
+      const kategori = $('impKat').value;
+      const label = CAT_LABELS[kategori] || kategori;
+      if (!confirm(`Hapus SEMUA data pada tab "${label}"?`)) return;
+      const typed = prompt(`Ketik HAPUS (huruf besar) untuk menghapus seluruh data "${label}":`);
+      if (typed !== 'HAPUS') return showToast('Dibatalkan.', 'warn');
+      try {
+        const data = await api('/api/pickups/clear-category', {
+          method: 'POST',
+          body: JSON.stringify({ kategori, confirm: 'HAPUS' })
+        });
+        if (data.sisa_info) state.sisaInfo = data.sisa_info;
+        delete state.cache[kategori];
+        $('modalImport').classList.add('hidden');
+        showToast(`Tab ${label} dibersihkan (${data.deleted} data dihapus).`);
+        if (state.cat === kategori) await loadCategory(kategori, true);
+      } catch (e) {
+        showToast(e.message, 'err');
       }
     });
 
