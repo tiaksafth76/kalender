@@ -649,6 +649,7 @@
 const $ = id => document.getElementById(id);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, m => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[m]));
 const norm = s => String(s || '').trim().toLowerCase();
+const qtyOf = item => Math.max(0, Number(item?.jumlah ?? 0));
 
 const urlParams = new URLSearchParams(location.search);
 const isSwitchMode = urlParams.get('ganti') === '1';
@@ -678,6 +679,7 @@ function formatHelpersText(plot) {
 
 function getSisaPool() {
   const candidates = state.items.filter(i =>
+    Number(i.parent_item_id || 0) === 0 &&
     i.status === 'belum' &&
     (norm(i.nama) === 'pre-order' || norm(i.area).includes('sisa'))
   );
@@ -704,7 +706,7 @@ function updateAddSisaUI() {
     return;
   }
 
-  const sisa = Number(pool.jumlah || 0);
+  const sisa = qtyOf(pool);
   if (sisa < qty) {
     chk.checked = false;
     chk.disabled = true;
@@ -888,8 +890,8 @@ function renderPlotList(minePlot) {
 
   box.innerHTML = sorted.map(p => {
     const its = state.items.filter(i => i.plotting_id === p.id);
-    const total = its.reduce((s, i) => s + Number(i.jumlah || 1), 0);
-    const done = its.filter(i => i.status === 'terkirim').reduce((s, i) => s + Number(i.jumlah || 1), 0);
+    const total = its.reduce((s, i) => s + qtyOf(i), 0);
+    const done = its.filter(i => i.status === 'terkirim').reduce((s, i) => s + qtyOf(i), 0);
     const sisa = Math.max(0, total - done);
     const team = [p.petugas, p.petugas_2, p.petugas_3].filter(Boolean).join(', ');
     const helpersTxt = formatHelpersText(p);
@@ -1037,7 +1039,7 @@ function renderKoor() {
       const srcPlotName = srcItem ? (state.plottings.find(p => p.id === srcItem.plotting_id)?.nama_rute || '-') : '-';
       const dup = isTransfer ? null : findDuplicate(r.nama, r.plotting_id);
       const qty = Math.max(1, Number(r.jumlah || 1));
-      const sisa = pool ? Number(pool.jumlah || 0) : 0;
+      const sisa = pool ? qtyOf(pool) : 0;
       const canDeduct = pool && sisa >= qty;
       const sisaLabel = canDeduct
         ? `Ambil dari Sisa <b>${esc(pool.nama)}</b> (${sisa} → <b>${sisa - qty}</b>)`
@@ -1089,8 +1091,12 @@ function renderKoor() {
 
   $('kItemsBody').innerHTML = filteredItems.map(i => {
     const pName = state.plottings.find(p => p.id === i.plotting_id)?.nama_rute || '-';
-    const pickedNote = String(i.petugas_nama || '').includes('Diambil Sendiri') ? ' (Diambil Sendiri)' : '';
+    const pStr = String(i.petugas_nama || '');
+    const pickedNote = pStr === 'Loket Pengambilan'
+      ? ' (Diambil di Loket)'
+      : (pStr.includes('Diambil Sendiri') ? ' (Diambil Sendiri)' : '');
     const dariSisaBadge = Number(i.dari_sisa) === 1 ? ` <span class="badge b-sisa">Dari Sisa</span>` : '';
+    const itemQty = qtyOf(i);
     const stBadge = i.status === 'terkirim'
       ? `<span class="badge b-selesai">Terkirim${pickedNote}</span>`
       : (i.status === 'tunda' ? `<span class="badge b-tunda">Tunda</span>` : `<span class="badge b-tersedia">Belum</span>`);
@@ -1099,12 +1105,12 @@ function renderKoor() {
       : '';
     return `
       <tr>
-        <td><b>${esc(i.nama)}</b>${dariSisaBadge}<div class="muted">${esc(i.jenis)} • ${esc(i.area || '-')} • <b>${i.jumlah} pcs</b></div></td>
+        <td><b>${esc(i.nama)}</b>${dariSisaBadge}<div class="muted">${esc(i.jenis)} • ${esc(i.area || '-')} • <b>${itemQty} pcs</b></div></td>
         <td>${esc(pName)}</td>
         <td>${stBadge}${senderInfo}${i.catatan ? `<div class="muted">${esc(i.catatan)}</div>` : ''}</td>
         <td>
           <div class="row-actions">
-            ${i.status !== 'terkirim' ? `<button class="btn btn-ok btn-sm" data-picked="${i.id}" type="button">Sudah Diambil</button>` : `<button class="btn btn-warn btn-sm" data-unlock="${i.id}" type="button">Buka Kunci</button>`}
+            ${i.status !== 'terkirim' ? `<button class="btn btn-ok btn-sm" data-picked="${i.id}" type="button" ${itemQty < 1 ? 'disabled' : ''}>Sudah Diambil</button>` : `<button class="btn btn-warn btn-sm" data-unlock="${i.id}" type="button">Buka Kunci</button>`}
             <button class="btn btn-ghost btn-sm" data-edit="${i.id}" type="button">Edit</button>
             <button class="btn btn-danger btn-sm" data-delitem="${i.id}" type="button">Hapus</button>
           </div>
@@ -1214,7 +1220,11 @@ function openEditPlot(id) {
 function openPickedModal(id) {
   const i = state.items.find(x => x.id === id);
   if (!i) return;
-  const maxQty = Math.max(1, Number(i.jumlah || 1));
+  const maxQty = qtyOf(i);
+  if (maxQty < 1) {
+    toast('Jumlah tujuan ini 0 pcs.', 'err');
+    return;
+  }
   $('pkId').value = i.id;
   $('pkInfo').innerHTML = `Tujuan: <b>${esc(i.nama)}</b> (tersedia <b>${maxQty} kalender</b>)`;
   $('pkQty').max = String(maxQty);
@@ -1269,7 +1279,7 @@ function openEdit(id) {
   $('edNama').value = i.nama;
   $('edArea').value = i.area || '';
   $('edWa').value = i.no_wa || '';
-  $('edJml').value = i.jumlah || 1;
+  $('edJml').value = i.jumlah ?? 1;
   $('edCatatan').value = i.catatan || '';
   $('editModal').classList.remove('hidden');
 }
@@ -1277,12 +1287,12 @@ function openEdit(id) {
 async function deleteItem(id) {
   const item = state.items.find(x => x.id === id);
   if (!item) return;
-  if (!confirm(`Hapus tujuan "${item.nama}" (${item.jumlah} pcs) secara permanen?`)) return;
+  if (!confirm(`Hapus tujuan "${item.nama}" (${qtyOf(item)} pcs) secara permanen?`)) return;
 
   let kembalikanSisa = false;
   if (Number(item.dari_sisa) === 1) {
     kembalikanSisa = confirm(
-      `Tujuan ini sebelumnya diambil dari Sisa Pre-Order.\n\nKlik OK untuk mengembalikan ${item.jumlah} kalender ke Sisa Pre-Order.\nKlik Batal untuk hapus tanpa mengembalikan.`
+      `Tujuan ini sebelumnya diambil dari Sisa Pre-Order.\n\nKlik OK untuk mengembalikan ${qtyOf(item)} kalender ke Sisa Pre-Order.\nKlik Batal untuk hapus tanpa mengembalikan.`
     );
   }
 
@@ -1368,7 +1378,7 @@ function exportItemsCsv() {
       i.nama || '',
       i.area || '',
       i.no_wa || '',
-      i.jumlah || 1,
+      qtyOf(i),
       i.status || '',
       Number(i.dari_sisa) === 1 ? 'Ya' : 'Tidak',
       i.catatan || '',
@@ -1508,7 +1518,8 @@ $('btnKImportCsv').onclick = async () => {
   try {
     const r = await api('/api/admin/import-csv', 'POST', { text: $('kCsvText').value }, true);
     $('kCsvText').value = ''; $('kCsvFile').value = '';
-    toast(`Berhasil import ${r.imported} tujuan (${r.createdPlots} plotingan baru).`);
+    const skipTxt = r.skipped_duplicates > 0 ? ` (${r.skipped_duplicates} duplikat parent dilewati)` : '';
+    toast(`Berhasil import ${r.imported} tujuan (${r.createdPlots} plotingan baru)${skipTxt}.`);
     await loadState();
   } catch (e) { toast(e.message, 'err'); }
 };
@@ -1569,7 +1580,9 @@ $('btnPkSave').onclick = async () => {
       catatan: $('pkNote').value.trim() || 'Diambil sendiri'
     }, true);
     $('pickedModal').classList.add('hidden');
-    if (res.split) {
+    if (res.loket_warning) {
+      toast(res.loket_warning, 'err');
+    } else if (res.split) {
       toast(`Berhasil diambil ${res.taken} pcs (Terkirim). Sisa baris asli: ${res.remaining} pcs.`);
     } else if (res.auto_finished) {
       toast('Ditandai Diambil Sendiri & plotingan otomatis Selesai!');
