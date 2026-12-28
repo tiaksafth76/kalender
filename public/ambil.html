@@ -205,7 +205,7 @@
         <div id="sisaInfoBar" class="sisa-bar hidden"></div>
       </div>
 
-      <div class="card" style="padding:12px 15px;">
+      <div id="filterCard" class="card" style="padding:12px 15px;">
         <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; margin-bottom:8px; flex-wrap:wrap;">
           <div class="chips" id="filterChips" style="margin:0;">
             <button class="chip active" data-f="all" type="button">Semua</button>
@@ -475,6 +475,7 @@
       batal: ['Batal', 'b-bad'],
       tambah: ['Tambah', 'b-info'],
       edit: ['Edit', 'b-info'],
+      import_csv: ['Impor CSV', 'b-info'],
       hapus: ['Hapus', 'b-bad'],
       hapus_massal: ['Reset', 'b-bad']
     };
@@ -505,7 +506,7 @@
           const catLbl = CAT_LABELS[l.kategori] || l.kategori || '-';
           const unpaidBadge = l.payment_status === 'belum_lunas' ? ' <span class="badge b-warn">Belum Lunas</span>' : '';
           const roleLbl = l.role === 'admin' ? 'Koor' : 'Loket';
-          const qtyTxt = l.aksi === 'batal' ? `${l.qty} pcs` : `${l.qty} pcs`;
+          const qtyTxt = `${l.qty} pcs`;
           return `
             <div class="row" style="gap:4px;">
               <div style="display:flex; justify-content:space-between; align-items:flex-start; gap:8px;">
@@ -530,6 +531,8 @@
     function toggleRiwayatView(show) {
       const mainCard = $('catTitle').closest('.card');
       if (mainCard) mainCard.classList.toggle('hidden', show);
+      const filterCard = $('filterCard');
+      if (filterCard) filterCard.classList.toggle('hidden', show);
       $('listWrap').classList.toggle('hidden', show);
       $('secRiwayat').classList.toggle('hidden', !show);
       if (show) loadLogs();
@@ -733,6 +736,7 @@
           })
         });
         updateItemInCache(state.cat, data.item);
+        if (data.sisa_info) state.sisaInfo = data.sisa_info;
         const unpaidNote = (action !== 'batal' && item.payment_status === 'belum_lunas') ? ' (Peringatan: Belum Lunas)' : '';
         const msg = action === 'ambil'
           ? ('Ditandai diambil: ' + item.nama + unpaidNote)
@@ -744,6 +748,7 @@
         if (e.status === 409 && e.data && e.data.item) {
           updateItemInCache(state.cat, e.data.item);
         }
+        if (e.data && e.data.sisa_info) state.sisaInfo = e.data.sisa_info;
         showToast(e.message, 'err');
       } finally {
         state.busyId = null;
@@ -902,7 +907,7 @@
         try {
           const data = await api('/api/pickups/delete', {
             method: 'POST',
-            body: JSON.stringify({ id })
+            body: JSON.stringify({ id, petugas: state.petugas })
           });
           entry.items = entry.items.filter(x => x.id !== id);
           if (data.sisa_info) state.sisaInfo = data.sisa_info;
@@ -935,7 +940,7 @@
         if (state.editId) {
           const data = await api('/api/pickups/edit', {
             method: 'POST',
-            body: JSON.stringify({ id: state.editId, nama, kelompok, jumlah, payment_status, catatan })
+            body: JSON.stringify({ id: state.editId, nama, kelompok, jumlah, payment_status, catatan, petugas: state.petugas })
           });
           updateItemInCache(state.cat, data.item);
           if (data.sisa_info) state.sisaInfo = data.sisa_info;
@@ -943,7 +948,7 @@
         } else {
           const data = await api('/api/pickups/add', {
             method: 'POST',
-            body: JSON.stringify({ kategori, nama, kelompok, jumlah, payment_status, catatan, override })
+            body: JSON.stringify({ kategori, nama, kelompok, jumlah, payment_status, catatan, override, petugas: state.petugas })
           });
           if (data.sisa_info) state.sisaInfo = data.sisa_info;
           if (state.cache[kategori] && data.item) state.cache[kategori].items.unshift(data.item);
@@ -996,7 +1001,7 @@
       try {
         const data = await api('/api/pickups/import-csv', {
           method: 'POST',
-          body: JSON.stringify({ kategori, text })
+          body: JSON.stringify({ kategori, text, petugas: state.petugas })
         });
         if (data.sisa_info) state.sisaInfo = data.sisa_info;
         delete state.cache[kategori];
@@ -1021,7 +1026,7 @@
       try {
         const data = await api('/api/pickups/clear-category', {
           method: 'POST',
-          body: JSON.stringify({ kategori, confirm: 'HAPUS' })
+          body: JSON.stringify({ kategori, confirm: 'HAPUS', petugas: state.petugas })
         });
         if (data.sisa_info) state.sisaInfo = data.sisa_info;
         delete state.cache[kategori];
