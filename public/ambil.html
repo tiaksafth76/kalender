@@ -290,7 +290,7 @@
         </div>
         <div>
           <label for="fJumlah">Jumlah (pcs)</label>
-          <input id="fJumlah" type="number" min="1" value="1" />
+          <input id="fJumlah" type="number" min="1" value="3" />
         </div>
       </div>
       <div id="fPayWrap">
@@ -333,7 +333,7 @@
       <label for="impFile">Upload File CSV (opsional)</label>
       <input id="impFile" type="file" accept=".csv,.txt,text/csv,text/plain" />
       <label for="impText">Atau Tempel Langsung dari Excel / Google Sheets</label>
-      <textarea id="impText" rows="7" placeholder="Ahmad Fauzi,Al-Falah 2,1,lunas,&#10;Muhammad Raka,Al-Hidayah 1,2,belum_lunas,Titip wali&#10;Budi Santoso,8A,1,cod,Bayar di loket"></textarea>
+      <textarea id="impText" rows="7" placeholder="Ahmad Fauzi,Al-Falah 2,3,Lunas,&#10;Muhammad Raka,Al-Hidayah 1,,Belum Lunas,&#10;Budi Santoso,8A,3,cod,Bayar di loket"></textarea>
       <div class="hint-box">
         Urutan kolom (baris judul opsional, pemisah <code>,</code> / <code>;</code> / Tab):<br />
         <code>nama, kamar_kelas, jumlah, status_bayar, catatan</code><br />
@@ -410,7 +410,15 @@
     }
 
     function isSantriCat(cat) {
-      return cat === 'santri_putra' || cat === 'santri_putri';
+      return cat === 'santri_putra' || cat === 'santri_putri' || cat === 'smp';
+    }
+
+    function qtyOf(it) {
+      return Math.max(0, Number(it?.jumlah ?? 0));
+    }
+
+    function defaultFormCat() {
+      return (state.cat && state.cat !== 'riwayat' && CAT_LABELS[state.cat]) ? state.cat : 'santri_putra';
     }
 
     function fmtWib(iso) {
@@ -535,6 +543,9 @@
       if (filterCard) filterCard.classList.toggle('hidden', show);
       $('listWrap').classList.toggle('hidden', show);
       $('secRiwayat').classList.toggle('hidden', !show);
+      document.querySelectorAll('#catTabs .tab-btn').forEach(b => {
+        b.classList.toggle('active', b.dataset.cat === state.cat);
+      });
       if (show) loadLogs();
     }
 
@@ -601,7 +612,7 @@
       const items = entry.items;
       let total = 0, done = 0;
       for (const it of items) {
-        const j = Math.max(1, Number(it.jumlah) || 1);
+        const j = qtyOf(it);
         const qd = Math.min(j, Math.max(0, Number(it.qty_diambil) || (it.status === 'diambil' ? j : 0)));
         total += j;
         done += qd;
@@ -626,7 +637,7 @@
       const kelompokSel = $('selKelompok');
       const groups = [...new Set(items.map(i => String(i.kelompok || '').trim()).filter(Boolean))].sort((a, b) => a.localeCompare(b, 'id'));
       if (state.kelompokFilter && !groups.includes(state.kelompokFilter)) state.kelompokFilter = '';
-      kelompokSel.innerHTML = `<option value="">${isSantri ? 'Semua Kamar' : 'Semua Kamar / Kelompok'}</option>` +
+      kelompokSel.innerHTML = `<option value="">${isSantri ? 'Semua Kamar / Kelas' : 'Semua Kamar / Kelompok'}</option>` +
         groups.map(g => `<option value="${esc(g)}">${esc(g)}</option>`).join('');
       kelompokSel.value = state.kelompokFilter;
 
@@ -650,7 +661,7 @@
 
       const maxShow = 250;
       let html = filtered.slice(0, maxShow).map(it => {
-        const jumlah = Math.max(1, Number(it.jumlah) || 1);
+        const jumlah = qtyOf(it);
         const qd = Math.min(jumlah, Math.max(0, Number(it.qty_diambil) || (it.status === 'diambil' ? jumlah : 0)));
         const rem = Math.max(0, jumlah - qd);
         const isDone = it.status === 'diambil';
@@ -680,7 +691,7 @@
             <div class="row-top">
               <div class="row-main">
                 <div class="row-name">${esc(it.nama)}</div>
-                <div class="meta">${isSantri ? 'Kamar: ' : ''}${esc(it.kelompok || '-')}${it.catatan ? ' • ' + esc(it.catatan) : ''}</div>
+                <div class="meta">${isSantri ? (cat === 'smp' ? 'Kelas/Kamar: ' : 'Kamar: ') : ''}${esc(it.kelompok || '-')}${it.catatan ? ' • ' + esc(it.catatan) : ''}</div>
                 <div class="badges">
                   <span class="badge b-gray">${jumlah} pcs</span>
                   ${statusBadge}
@@ -757,14 +768,15 @@
     }
 
     function openFormAdd() {
+      const targetCat = defaultFormCat();
       state.editId = null;
       $('formTitle').textContent = 'Tambah Data Pengambilan';
       $('formKatWrap').classList.remove('hidden');
-      $('fKat').value = state.cat;
+      $('fKat').value = targetCat;
       $('fNama').value = '';
       $('fKelompok').value = '';
-      $('fJumlah').value = isSantriCat(state.cat) ? '3' : '1';
-      $('fPay').value = isSantriCat(state.cat) ? 'belum_lunas' : 'lunas';
+      $('fJumlah').value = isSantriCat(targetCat) ? '3' : '1';
+      $('fPay').value = isSantriCat(targetCat) ? 'belum_lunas' : 'lunas';
       $('fCatatan').value = '';
       $('fOverride').checked = false;
       toggleFormExtras();
@@ -772,14 +784,16 @@
     }
 
     function openFormEdit(item) {
+      const kat = item.kategori || defaultFormCat();
+      const defPay = isSantriCat(kat) ? 'belum_lunas' : 'lunas';
       state.editId = item.id;
       $('formTitle').textContent = 'Edit Data (Koordinator)';
       $('formKatWrap').classList.add('hidden');
-      $('fKat').value = item.kategori;
+      $('fKat').value = kat;
       $('fNama').value = item.nama || '';
       $('fKelompok').value = item.kelompok || '';
-      $('fJumlah').value = String(item.jumlah || 1);
-      $('fPay').value = item.payment_status || 'lunas';
+      $('fJumlah').value = String(item.jumlah ?? (isSantriCat(kat) ? 3 : 1));
+      $('fPay').value = ['lunas', 'belum_lunas', 'cod'].includes(item.payment_status) ? item.payment_status : defPay;
       $('fCatatan').value = item.catatan || '';
       $('fOverride').checked = false;
       toggleFormExtras();
@@ -844,7 +858,7 @@
       if (!b) return;
       state.cat = b.dataset.cat;
       state.kelompokFilter = '';
-      loadCategory(state.cat, false);
+      loadCategory(state.cat, true);
     });
 
     $('selKelompok').addEventListener('change', (e) => {
@@ -885,9 +899,10 @@
         if (item.payment_status === 'belum_lunas') {
           if (!confirm('Status pesanan "' + item.nama + '" masih Belum Lunas. Yakin tetap diserahkan sebagian?')) return;
         }
-        const rem = Math.max(1, (Number(item.jumlah) || 1) - (Number(item.qty_diambil) || 0));
+        const rem = Math.max(0, qtyOf(item) - (Number(item.qty_diambil) || 0));
+        if (rem < 1) return showToast('Data ini sudah diambil seluruhnya.', 'warn');
         state.partialItem = item;
-        $('partialDesc').textContent = `${item.nama} — Total ${item.jumlah} pcs, sudah diambil ${item.qty_diambil || 0} pcs, sisa ${rem} pcs.`;
+        $('partialDesc').textContent = `${item.nama} — Total ${qtyOf(item)} pcs, sudah diambil ${item.qty_diambil || 0} pcs, sisa ${rem} pcs.`;
         $('pQty').value = '1';
         $('pQty').max = String(rem);
         $('modalPartial').classList.remove('hidden');
@@ -901,7 +916,7 @@
         return openFormEdit(item);
       }
       if (act === 'hapus') {
-        if (!confirm('Hapus permanen data "' + item.nama + '" (' + item.jumlah + ' pcs)?')) return;
+        if (!confirm('Hapus permanen data "' + item.nama + '" (' + qtyOf(item) + ' pcs)?')) return;
         state.busyId = id;
         renderAll();
         try {
@@ -956,7 +971,7 @@
           if (state.cat !== kategori) {
             state.cat = kategori;
             $('modalForm').classList.add('hidden');
-            return loadCategory(kategori, false);
+            return loadCategory(kategori, true);
           }
         }
         $('modalForm').classList.add('hidden');
@@ -974,12 +989,12 @@
       if (isSantriCat(kat)) {
         $('impText').placeholder = 'Ahmad Fauzi,Al-Falah 2,3,Lunas,\nMuhammad Raka,Al-Hidayah 1,,Belum Lunas,';
       } else {
-        $('impText').placeholder = 'Ahmad Fauzi,Al-Falah 2,1,lunas,\nBudi Santoso,8A,1,cod,Bayar di loket';
+        $('impText').placeholder = 'Budi Santoso,Umum,1,lunas,\nSiti Aminah,PO Web,1,cod,Bayar di loket';
       }
     }
     $('impKat').addEventListener('change', updateImportHint);
     $('btnOpenImport').addEventListener('click', () => {
-      $('impKat').value = state.cat;
+      $('impKat').value = defaultFormCat();
       $('impFile').value = '';
       $('impText').value = '';
       updateImportHint();
@@ -1043,7 +1058,7 @@
     $('btnSavePartial').addEventListener('click', async () => {
       const item = state.partialItem;
       if (!item) return;
-      const rem = Math.max(1, (Number(item.jumlah) || 1) - (Number(item.qty_diambil) || 0));
+      const rem = Math.max(0, qtyOf(item) - (Number(item.qty_diambil) || 0));
       const qty = Math.floor(Number($('pQty').value) || 0);
       if (qty < 1 || qty > rem) return showToast('Masukkan jumlah antara 1 sampai ' + rem, 'warn');
       $('modalPartial').classList.add('hidden');
