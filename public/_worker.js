@@ -1769,6 +1769,68 @@ export default {
         return json({ ok: true, ...autoInfo });
       }
 
+      // ===== SINKRONISASI WEB PO EKSTERNAL (order-kalender -> tab PO) =====
+      if (req.method === 'POST' && path === '/api/pickups/sync-po') {
+        const expectedSecret = String(env.PO_SYNC_SECRET || '').trim();
+        if (!expectedSecret) {
+          return json({ ok: false, error: 'PO_SYNC_SECRET belum diatur di Cloudflare Pages.' }, 503);
+        }
+        const sentSecret = String(req.headers.get('X-Sync-Secret') || '').trim();
+        if (!sentSecret || sentSecret !== expectedSecret) {
+          return json({ ok: false, error: 'Secret sinkronisasi tidak valid.' }, 401);
+        }
+
+        const body = await req.json().catch(() => ({}));
+        const externalRef = String(body.external_ref || '').trim();
+        const source = String(body.source || 'web_po').trim() || 'web_po';
+        const nama = String(body.nama || '').trim();
+        const kelompok = String(body.kelompok || 'Web Order').trim();
+        const qty = Math.max(1, Math.floor(Number(body.qty || 1)));
+        const paymentStatus = ['lunas', 'belum_lunas', 'cod'].includes(body.payment_status)
+          ? body.payment_status : 'belum_lunas';
+        const catatan = String(body.catatan || '').trim();
+
+        if (!externalRef || !nama) {
+          return json({ ok: false, error: 'external_ref dan nama wajib diisi.' }, 400);
+        }
+
+        const existing = await env.DB.prepare(
+          `SELECT id, kategori, nama, kelompok, jumlah, qty_diambil, status, payment_status, source, external_ref, catatan
+           FROM pickup_entries
+           WHERE kategori = 'po' AND external_ref = ?
+           LIMIT 1`
+        ).bind(externalRef).first();
+
+        if (existing) {
+          return json({ ok: true, duplicate: true, item: existing });
+        }
+
+        const now = new Date().toISOString();
+        const ins = await env.DB.prepare(
+          `INSERT INTO pickup_entries
+            (parent_item_id, kategori, nama, kelompok, jumlah, qty_diambil, status, payment_status, source, external_ref, catatan, created_at, updated_at)
+           VALUES (0, 'po', ?, ?, ?, 0, 'belum', ?, ?, ?, ?, ?, ?)`
+        ).bind(nama, kelompok, qty, paymentStatus, source, externalRef, catatan, now, now).run();
+
+        const item = await env.DB.prepare(`SELECT * FROM pickup_entries WHERE id = ?`).bind(ins.meta?.last_row_id).first();
+        await logPickupEvent(env, {
+          entry_id: item?.id || 0,
+          kategori: 'po',
+          aksi: 'tambah',
+          nama,
+          kelompok,
+          qty,
+          payment_status: paymentStatus,
+          catatan: catatan || `Order ${externalRef}`,
+          petugas: 'Web PO',
+          role: 'sistem'
+        });
+
+        const santriSync = await syncPickupCategoryToItems(env, 'po');
+        const sisaInfo = await getSisaPoolInfo(env);
+        return json({ ok: true, duplicate: false, item, sisa_info: sisaInfo, santri_sync: santriSync });
+      }
+
       // ===== LOKET PENGAMBILAN (/ambil.html) =====
       if (path.startsWith('/api/pickups')) {
         const auth = resolveLoketAuth(req, env);
