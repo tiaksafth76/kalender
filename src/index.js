@@ -62,6 +62,7 @@ function isAdmin(req, env) {
 
 const PICKUP_CATEGORIES = new Set(['santri_putra', 'santri_putri', 'smp', 'po', 'sisa_bebas']);
 const isSantriCat = (cat) => cat === 'santri_putra' || cat === 'santri_putri';
+const isSantriOrSmpCat = (cat) => isSantriCat(cat) || cat === 'smp';
 
 async function ensurePickupLogsTable(env) {
   await env.DB.batch([
@@ -1004,6 +1005,12 @@ export default {
           }
         } catch {}
 
+        const loketReservedPoSisa = await getLoketReservedPoSisa(env);
+        let sisaInfo = null;
+        try {
+          sisaInfo = await getSisaPoolInfo(env);
+        } catch {}
+
         const pendingMap = {};
         for (const r of allReqsRaw) {
           if (r.status === 'pending') {
@@ -1131,7 +1138,7 @@ export default {
               target_plot_name: plotNameMap[r.plotting_id] || '-',
               nama: src.nama,
               area: src.area || '',
-              jumlah: Math.max(1, Number(src.jumlah || 1)),
+              jumlah: Math.max(0, Number(src.jumlah ?? 0)),
               requested_by: r.requested_by || '-',
               catatan: r.catatan || '',
               created_at: r.created_at || ''
@@ -1161,7 +1168,9 @@ export default {
           item_requests: allReqs,
           incoming_transfers: incomingTransfers,
           join_requests: visibleJoins,
-          pickup_summary: pickupSummary
+          pickup_summary: pickupSummary,
+          loket_reserved_po_sisa: loketReservedPoSisa,
+          sisa_info: sisaInfo
         });
       }
 
@@ -1851,6 +1860,10 @@ export default {
           const cur = await env.DB.prepare(`SELECT * FROM pickup_entries WHERE id = ?`).bind(id).first();
           if (!cur) return json({ ok: false, error: 'Data tidak ditemukan.' }, 404);
 
+          if (action === 'sebagian' && cur.kategori === 'smp') {
+            return json({ ok: false, error: 'Kategori SMP tidak menggunakan Ambil Sebagian.' }, 400);
+          }
+
           const curQty = Number(cur.qty_diambil) || 0;
           if (hasExpected && Number.isFinite(expectedQty) && curQty !== expectedQty) {
             const jam = cur.diambil_at
@@ -1882,7 +1895,7 @@ export default {
             }
           }
 
-          const jumlah = Math.max(1, Number(cur.jumlah) || 1);
+          const jumlah = Math.max(0, Number(cur.jumlah ?? 0));
           if (action === 'sebagian') {
             if (curQty >= jumlah) {
               return json({ ok: false, error: 'Data ini sudah diambil seluruhnya.' }, 409);
@@ -1950,10 +1963,10 @@ export default {
           const kategori = String(body.kategori || '').trim();
           const nama = String(body.nama || '').trim();
           const kelompok = String(body.kelompok || '').trim();
-          const defaultQty = isSantriCat(kategori) ? 3 : 1;
+          const defaultQty = isSantriOrSmpCat(kategori) ? 3 : 1;
           const jumlahRaw = body.jumlah === undefined || body.jumlah === null || String(body.jumlah).trim() === '' ? '' : String(body.jumlah).trim();
           const jumlah = jumlahRaw === '' ? defaultQty : Math.max(1, Math.floor(Number(jumlahRaw) || defaultQty));
-          const defaultPay = isSantriCat(kategori) ? 'belum_lunas' : 'lunas';
+          const defaultPay = isSantriOrSmpCat(kategori) ? 'belum_lunas' : 'lunas';
           const paymentStatus = ['lunas', 'belum_lunas', 'cod'].includes(body.payment_status)
             ? body.payment_status : defaultPay;
           const catatan = String(body.catatan || '').trim();
@@ -2114,13 +2127,13 @@ export default {
             const cols = parseCSVLine(lines[i], delimiter);
             const nama = (cols[0] || '').trim();
             const kelompok = (cols[1] || '').trim();
-            const defaultQty = isSantriCat(kategori) ? 3 : 1;
+            const defaultQty = isSantriOrSmpCat(kategori) ? 3 : 1;
             const jRaw = String(cols[2] ?? '').trim();
             const jumlah = jRaw === '' ? defaultQty : Math.max(1, Math.floor(Number(jRaw) || defaultQty));
             const pCol = String(cols[3] ?? '').trim();
             const payRaw = norm(pCol);
             const paymentStatus = pCol === ''
-              ? (isSantriCat(kategori) ? 'belum_lunas' : 'lunas')
+              ? (isSantriOrSmpCat(kategori) ? 'belum_lunas' : 'lunas')
               : payRaw.includes('cod')
                 ? 'cod'
                 : payRaw.includes('belum')
@@ -2465,16 +2478,48 @@ export default {
         if (req.method === 'POST' && path === '/api/admin/unlock-item') {
           const b = await req.json();
           const id = Number(b.id);
-          const item = await env.DB.prepare(`SELECT plotting_id FROM items WHERE id = ?`).bind(id).first();
+          const item = await env.DB.prepare(
+            `SELECT id, plotting_id, nama, jumlah, status, petugas_nama, COALESCE(parent_item_id, 0) AS parent_item_id
+             FROM items WHERE id = ?`
+          ).bind(id).first();
+          if (!item) return json({ ok: false, error: 'Tujuan tidak ditemukan.' }, 404);
+
+          if (String(item.petugas_nama || '') === 'Loket Pengambilan') {
+            return json({
+              ok: false,
+              error: 'Baris milik Loket Pengambilan hanya bisa dibatalkan lewat tab Data Loket atau halaman /ambil.html agar tetap sinkron.'
+            }, 403);
+          }
+
+          const parentId = Number(item.parent_item_id || 0);
+          if (parentId > 0) {
+            const parentRow = await env.DB.prepare(
+              `SELECT id, status FROM items WHERE id = ?`
+            ).bind(parentId).first();
+            if (parentRow && parentRow.status !== 'terkirim') {
+              const restoredQty = Math.max(0, Number(item.jumlah ?? 0));
+              await env.DB.batch([
+                env.DB.prepare(`UPDATE items SET jumlah = jumlah + ? WHERE id = ?`).bind(restoredQty, parentId),
+                env.DB.prepare(`DELETE FROM items WHERE id = ?`).bind(id)
+              ]);
+              if (item.plotting_id) {
+                await env.DB.prepare(
+                  `UPDATE plottings SET status = 'belum_tuntas', waktu_selesai = '' WHERE id = ? AND status = 'selesai'`
+                ).bind(item.plotting_id).run();
+              }
+              return json({ ok: true, merged: true, restored_qty: restoredQty });
+            }
+          }
+
           await env.DB.prepare(
-            `UPDATE items SET status = 'belum', locked = 0, waktu_update = ?, petugas_nama = '', kendaraan_nama = '' WHERE id = ?`
-          ).bind(nowWIB(), id).run();
-          if (item?.plotting_id) {
+            `UPDATE items SET status = 'belum', locked = 0, catatan = '', waktu_update = '', petugas_nama = '', kendaraan_nama = '' WHERE id = ?`
+          ).bind(id).run();
+          if (item.plotting_id) {
             await env.DB.prepare(
               `UPDATE plottings SET status = 'belum_tuntas', waktu_selesai = '' WHERE id = ? AND status = 'selesai'`
             ).bind(item.plotting_id).run();
           }
-          return json({ ok: true });
+          return json({ ok: true, merged: false });
         }
 
         if (req.method === 'POST' && path === '/api/admin/mark-picked-up') {
@@ -2485,6 +2530,13 @@ export default {
           if (!item) return json({ ok: false, error: 'Tujuan tidak ditemukan.' }, 404);
           if (item.status === 'terkirim') {
             return json({ ok: false, error: 'Tujuan ini sudah berstatus Terkirim.' }, 409);
+          }
+
+          if (Number(item.parent_item_id || 0) === 0 && (norm(item.nama) === 'santri' || norm(item.nama) === 'smp')) {
+            return json({
+              ok: false,
+              error: `Baris induk "${item.nama}" dikelola lewat Loket Pengambilan. Gunakan tab Data Loket atau halaman /ambil.html agar pickup_entries dan Riwayat Loket tetap sinkron.`
+            }, 403);
           }
 
           const currentQty = Math.max(0, Number(item.jumlah ?? 0));
@@ -2500,11 +2552,15 @@ export default {
           const loketWarning = await getLoketPendingWarning(env, item);
 
           if (reqQty === currentQty) {
-            await env.DB.prepare(
+            const updFull = await env.DB.prepare(
               `UPDATE items
                SET status = 'terkirim', locked = 1, catatan = ?, petugas_nama = 'Diambil Sendiri (Koor)', kendaraan_nama = '-', waktu_update = ?
-               WHERE id = ?`
+               WHERE id = ? AND status != 'terkirim'`
             ).bind(note, ts, id).run();
+
+            if (!updFull?.meta || Number(updFull.meta.changes || 0) === 0) {
+              return json({ ok: false, error: 'Tujuan ini baru saja berubah status menjadi Terkirim. Silakan segarkan halaman.' }, 409);
+            }
 
             const autoInfo = await tryAutoFinishPlot(env, item.plotting_id);
             return json({ ok: true, split: false, taken: reqQty, remaining: 0, waktu_update: ts, loket_warning: loketWarning, ...autoInfo });
