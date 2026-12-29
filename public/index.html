@@ -330,6 +330,7 @@
               <div class="skpi"><div class="skpi-num" style="color:var(--ok);" id="sKpiDone">0</div><div class="skpi-lbl">Diambil</div></div>
               <div class="skpi"><div class="skpi-num" style="color:var(--warn);" id="sKpiUnpaid">0</div><div class="skpi-lbl">Belum Lunas</div></div>
             </div>
+            <div id="sSisaInfoBar" class="alert hidden" style="margin-top:8px;margin-bottom:8px;background:#fffbeb;border:1px solid #fde68a;color:#92400e;"></div>
 
             <h3>Import CSV / Tempel Daftar</h3>
             <div class="muted">
@@ -375,6 +376,7 @@
               <select id="sFilterAmbil">
                 <option value="all">Semua Status Ambil</option>
                 <option value="belum">Belum Diambil</option>
+                <option value="sebagian">Sebagian</option>
                 <option value="diambil">Sudah Diambil</option>
               </select>
               <select id="sFilterBayar">
@@ -691,6 +693,19 @@ function getSisaPool() {
   return candidates[0] || null;
 }
 
+function getAvailableSisa(pool) {
+  if (!pool) return { raw: 0, reserved: 0, available: 0 };
+  const raw = qtyOf(pool);
+  const reserved = Math.max(0, Number(state.loket_reserved_po_sisa || 0));
+  return { raw, reserved, available: Math.max(0, raw - reserved) };
+}
+
+function isLoketManagedParent(item) {
+  if (!item || Number(item.parent_item_id || 0) !== 0) return false;
+  const n = norm(item.nama);
+  return n === 'santri' || n === 'smp';
+}
+
 function updateAddSisaUI() {
   const pool = getSisaPool();
   const qty = Math.max(1, Math.floor(Number($('kAddJml').value || 1)));
@@ -706,16 +721,17 @@ function updateAddSisaUI() {
     return;
   }
 
-  const sisa = qtyOf(pool);
-  if (sisa < qty) {
+  const { reserved, available } = getAvailableSisa(pool);
+  const resNote = reserved > 0 ? ` • ${reserved} tertahan di Loket PO/Sisa` : '';
+  if (available < qty) {
     chk.checked = false;
     chk.disabled = true;
     wrap.classList.add('empty');
-    txt.innerHTML = `<b>Sisa ${esc(pool.nama)} tidak cukup</b> (tersedia: ${sisa}, butuh: ${qty}).`;
+    txt.innerHTML = `<b>Sisa ${esc(pool.nama)} yang bebas tidak cukup</b> (bebas: ${available}, butuh: ${qty}${resNote}).`;
   } else {
     chk.disabled = false;
     wrap.classList.remove('empty');
-    txt.innerHTML = `Ambil dari Sisa <b>${esc(pool.nama)}</b> (tersisa: <b>${sisa}</b> → jadi <b>${sisa - qty}</b>) agar total tetap 1.500`;
+    txt.innerHTML = `Ambil dari Sisa <b>${esc(pool.nama)}</b> (bebas: <b>${available}</b> → jadi <b>${available - qty}</b>${resNote}) agar total tetap 1.500`;
   }
 }
 
@@ -743,7 +759,7 @@ function getSelectedActors() {
   return [...new Set(arr)];
 }
 
-let state = { settings: {}, couriers: [], plottings: [], items: [], item_requests: [], join_requests: [] };
+let state = { settings: {}, couriers: [], plottings: [], items: [], item_requests: [], join_requests: [], pickup_summary: {}, loket_reserved_po_sisa: 0, sisa_info: null };
 let adminPin = sessionStorage.getItem('kalender_admin_pin') || '';
 let activeKTab = 'req';
 let firstLoadDone = false;
@@ -1028,6 +1044,7 @@ function renderKoor() {
   if (prevFlt) $('kFilterPlot').value = prevFlt;
 
   const pool = getSisaPool();
+  const poolAvailInfo = getAvailableSisa(pool);
   const reqBox = $('reqList');
   if (!pendingReqs.length) {
     reqBox.innerHTML = `<div class="muted">Tidak ada pengajuan tujuan baru yang menunggu ACC.</div>`;
@@ -1039,11 +1056,12 @@ function renderKoor() {
       const srcPlotName = srcItem ? (state.plottings.find(p => p.id === srcItem.plotting_id)?.nama_rute || '-') : '-';
       const dup = isTransfer ? null : findDuplicate(r.nama, r.plotting_id);
       const qty = Math.max(1, Number(r.jumlah || 1));
-      const sisa = pool ? qtyOf(pool) : 0;
-      const canDeduct = pool && sisa >= qty;
+      const { available, reserved } = poolAvailInfo;
+      const canDeduct = pool && available >= qty;
+      const resNote = reserved > 0 ? ` • ${reserved} tertahan di Loket` : '';
       const sisaLabel = canDeduct
-        ? `Ambil dari Sisa <b>${esc(pool.nama)}</b> (${sisa} → <b>${sisa - qty}</b>)`
-        : (pool ? `Sisa <b>${esc(pool.nama)}</b> tidak cukup (${sisa}, butuh ${qty})` : `Sisa Pre-Order habis (0)`);
+        ? `Ambil dari Sisa <b>${esc(pool.nama)}</b> (bebas: ${available} → <b>${available - qty}</b>${resNote})`
+        : (pool ? `Sisa <b>${esc(pool.nama)}</b> bebas tidak cukup (${available}, butuh ${qty}${resNote})` : `Sisa Pre-Order habis (0)`);
       return `
         <div class="plot-item">
           <div class="plot-head">
@@ -1092,10 +1110,15 @@ function renderKoor() {
   $('kItemsBody').innerHTML = filteredItems.map(i => {
     const pName = state.plottings.find(p => p.id === i.plotting_id)?.nama_rute || '-';
     const pStr = String(i.petugas_nama || '');
-    const pickedNote = pStr === 'Loket Pengambilan'
+    const isLoketRow = pStr === 'Loket Pengambilan';
+    const isLoketParent = isLoketManagedParent(i);
+    const pickedNote = isLoketRow
       ? ' (Diambil di Loket)'
       : (pStr.includes('Diambil Sendiri') ? ' (Diambil Sendiri)' : '');
     const dariSisaBadge = Number(i.dari_sisa) === 1 ? ` <span class="badge b-sisa">Dari Sisa</span>` : '';
+    const loketProgBadge = Number(i.loket_total || 0) > 0
+      ? ` <span class="badge b-pindah">Loket: ${Number(i.loket_diambil || 0)}/${Number(i.loket_total || 0)} pcs</span>`
+      : '';
     const itemQty = qtyOf(i);
     const stBadge = i.status === 'terkirim'
       ? `<span class="badge b-selesai">Terkirim${pickedNote}</span>`
@@ -1103,14 +1126,24 @@ function renderKoor() {
     const senderInfo = (i.status === 'terkirim' || i.status === 'tunda') && i.petugas_nama
       ? `<div class="muted" style="margin-top:3px;">Oleh: <b>${esc(i.petugas_nama)}</b>${i.kendaraan_nama && i.kendaraan_nama !== '-' ? ` (${esc(i.kendaraan_nama)})` : ''}<br/>${esc(i.waktu_update || '')}</div>`
       : '';
+    let primaryBtn = '';
+    if (i.status !== 'terkirim') {
+      primaryBtn = isLoketParent
+        ? `<button class="btn btn-ok btn-sm" type="button" disabled title="Kelola pengambilan kategori ini lewat tab Data Loket">Via Data Loket</button>`
+        : `<button class="btn btn-ok btn-sm" data-picked="${i.id}" type="button" ${itemQty < 1 ? 'disabled' : ''}>Sudah Diambil</button>`;
+    } else {
+      primaryBtn = isLoketRow
+        ? `<button class="btn btn-warn btn-sm" type="button" disabled title="Batalkan lewat tab Data Loket atau /ambil.html">Dari Loket</button>`
+        : `<button class="btn btn-warn btn-sm" data-unlock="${i.id}" type="button">Buka Kunci</button>`;
+    }
     return `
       <tr>
-        <td><b>${esc(i.nama)}</b>${dariSisaBadge}<div class="muted">${esc(i.jenis)} • ${esc(i.area || '-')} • <b>${itemQty} pcs</b></div></td>
+        <td><b>${esc(i.nama)}</b>${dariSisaBadge}${loketProgBadge}<div class="muted">${esc(i.jenis)} • ${esc(i.area || '-')} • <b>${itemQty} pcs</b></div></td>
         <td>${esc(pName)}</td>
         <td>${stBadge}${senderInfo}${i.catatan ? `<div class="muted">${esc(i.catatan)}</div>` : ''}</td>
         <td>
           <div class="row-actions">
-            ${i.status !== 'terkirim' ? `<button class="btn btn-ok btn-sm" data-picked="${i.id}" type="button" ${itemQty < 1 ? 'disabled' : ''}>Sudah Diambil</button>` : `<button class="btn btn-warn btn-sm" data-unlock="${i.id}" type="button">Buka Kunci</button>`}
+            ${primaryBtn}
             <button class="btn btn-ghost btn-sm" data-edit="${i.id}" type="button">Edit</button>
             <button class="btn btn-danger btn-sm" data-delitem="${i.id}" type="button">Hapus</button>
           </div>
@@ -1263,10 +1296,14 @@ async function rejectReq(id) {
 }
 
 async function unlockItem(id) {
-  if (!confirm('Buka kunci tujuan ini dan kembalikan ke status Belum?')) return;
+  if (!confirm('Buka kunci tujuan ini dan kembalikan ke status Belum? (Jika ini pecahan hasil split kurir, akan otomatis digabung balik ke baris induk.)')) return;
   try {
-    await api('/api/admin/unlock-item', 'POST', { id }, true);
-    toast('Kunci tujuan berhasil dibuka.');
+    const res = await api('/api/admin/unlock-item', 'POST', { id }, true);
+    if (res.merged) {
+      toast(`Kunci dibuka dan ${res.restored_qty} pcs digabung kembali ke baris induk.`);
+    } else {
+      toast('Kunci tujuan berhasil dibuka.');
+    }
     await loadState();
   } catch (e) { toast(e.message, 'err'); }
 }
@@ -1399,7 +1436,15 @@ $('btnViewDash').onclick = () => {
 $('btnToggleKoor').onclick = () => showKoorView($('secKoor').classList.contains('hidden'));
 $('btnBackMasuk').onclick = () => showKoorView(false);
 $('btnRefreshMasuk').onclick = loadState;
-$('btnKoorRefresh').onclick = loadState;
+$('btnKoorRefresh').onclick = async () => {
+  await loadState();
+  if (adminPin) {
+    Object.keys(santriCache).forEach(k => delete santriCache[k]);
+    Object.keys(santriSisaInfoCache).forEach(k => delete santriSisaInfoCache[k]);
+    if (activeKTab === 'santri') await loadSantri(santriCat, true);
+    if (activeKTab === 'logs') await loadKoorLogs();
+  }
+};
 
 ['selP1', 'selP2', 'selP3'].forEach(id => {
   $(id).onchange = () => loadState();
@@ -1437,7 +1482,7 @@ document.querySelectorAll('[data-ktab]').forEach(btn => {
     ['req', 'items', 'santri', 'logs', 'plots', 'couriers', 'csv', 'tarif'].forEach(k => {
       $('ktab-' + k).classList.toggle('hidden', k !== activeKTab);
     });
-    if (activeKTab === 'santri' && adminPin) loadSantri(santriCat, false);
+    if (activeKTab === 'santri' && adminPin) loadSantri(santriCat, true);
     if (activeKTab === 'logs' && adminPin) loadKoorLogs();
   };
 });
@@ -1596,6 +1641,7 @@ $('btnPkSave').onclick = async () => {
 // ===== DATA LOKET DI PANEL KOORDINATOR (SINKRON /api/pickups) =====
 let santriCat = 'santri_putra';
 const santriCache = {};
+const santriSisaInfoCache = {};
 const SANTRI_LABEL_MAP = { santri_putra: 'Santri Putra', santri_putri: 'Santri Putri', smp: 'SMP', po: 'Pre-Order (PO)', sisa_bebas: 'Sisa Bebas' };
 const santriLabel = (cat) => SANTRI_LABEL_MAP[cat] || cat;
 const isSantriCatKoor = (cat) => cat === 'santri_putra' || cat === 'santri_putri' || cat === 'smp';
@@ -1613,6 +1659,22 @@ async function loketApi(url, method = 'GET', body = null) {
   return data;
 }
 
+function renderSisaInfoBar(si) {
+  const bar = $('sSisaInfoBar');
+  if (!bar) return;
+  if (santriCat !== 'po' && santriCat !== 'sisa_bebas') {
+    bar.classList.add('hidden');
+    return;
+  }
+  const info = si || santriSisaInfoCache[santriCat] || state.sisa_info || null;
+  if (!info) {
+    bar.classList.add('hidden');
+    return;
+  }
+  bar.innerHTML = `Kuota Pool <b>Pre-Order</b>: <b>${Number(info.pool_total || 0)} pcs</b> • Terpakai PO: <b>${Number(info.po_total || 0)}</b> • Terpakai Sisa Bebas: <b>${Number(info.sisa_used || 0)}</b> • Tersisa: <b>${Number(info.remaining || 0)} pcs</b>`;
+  bar.classList.remove('hidden');
+}
+
 async function loadSantri(cat = santriCat, force = false) {
   if (!adminPin) return;
   if (!force && santriCache[cat]) {
@@ -1623,6 +1685,7 @@ async function loadSantri(cat = santriCat, force = false) {
   try {
     const data = await loketApi('/api/pickups?kategori=' + encodeURIComponent(cat));
     santriCache[cat] = Array.isArray(data.items) ? data.items : [];
+    santriSisaInfoCache[cat] = data.sisa_info || null;
     renderSantri();
   } catch (e) {
     $('sTableBody').innerHTML = `<tr><td colspan="4" class="muted" style="color:var(--bad);">${esc(e.message)}</td></tr>`;
@@ -1642,10 +1705,12 @@ function renderSantri() {
   $('sAddJmlLbl').textContent = `Jumlah (default ${defQty})`;
   document.querySelectorAll('[data-scat]').forEach(b => b.classList.toggle('active', b.dataset.scat === santriCat));
 
+  renderSisaInfoBar();
+
   const items = santriCache[santriCat] || [];
   let totalPcs = 0, donePcs = 0, unpaidCnt = 0;
   for (const it of items) {
-    const j = Math.max(1, Number(it.jumlah) || defQty);
+    const j = Math.max(0, Number(it.jumlah ?? 0));
     totalPcs += j;
     donePcs += Math.min(j, Math.max(0, Number(it.qty_diambil) || (it.status === 'diambil' ? j : 0)));
     if (it.payment_status === 'belum_lunas') unpaidCnt++;
@@ -1668,7 +1733,8 @@ function renderSantri() {
 
   const rows = items.filter(it => {
     if (fKamar && String(it.kelompok || '').trim() !== fKamar) return false;
-    if (fAmbil === 'belum' && it.status === 'diambil') return false;
+    if (fAmbil === 'belum' && it.status !== 'belum') return false;
+    if (fAmbil === 'sebagian' && it.status !== 'sebagian') return false;
     if (fAmbil === 'diambil' && it.status !== 'diambil') return false;
     if (fBayar !== 'all' && it.payment_status !== fBayar) return false;
     if (q && !norm((it.nama || '') + ' ' + (it.kelompok || '') + ' ' + (it.catatan || '')).includes(q)) return false;
@@ -1677,8 +1743,9 @@ function renderSantri() {
 
   const maxShow = 200;
   let htmlRows = rows.slice(0, maxShow).map(it => {
-    const jml = Math.max(1, Number(it.jumlah) || defQty);
+    const jml = Math.max(0, Number(it.jumlah ?? 0));
     const qd = Math.min(jml, Math.max(0, Number(it.qty_diambil) || (it.status === 'diambil' ? jml : 0)));
+    const rem = Math.max(0, jml - qd);
     const isDone = it.status === 'diambil';
     const isPartial = it.status === 'sebagian';
     const stBadge = isDone
@@ -1697,6 +1764,7 @@ function renderSantri() {
         <td>
           <div class="row-actions">
             ${!isDone ? `<button class="btn btn-ok btn-sm" type="button" data-smark="${it.id}" data-sact="ambil">Ceklis</button>` : ''}
+            ${(!isS && !isDone && rem > 1) ? `<button class="btn btn-warn btn-sm" type="button" data-smark="${it.id}" data-sact="sebagian">Sebagian</button>` : ''}
             ${(isDone || isPartial) ? `<button class="btn btn-ghost btn-sm" type="button" data-smark="${it.id}" data-sact="batal">Batal</button>` : ''}
             <button class="btn btn-ghost btn-sm" type="button" data-sedit="${it.id}">Edit</button>
             <button class="btn btn-danger btn-sm" type="button" data-sdel="${it.id}">Hapus</button>
@@ -1727,7 +1795,20 @@ function renderSantri() {
 async function toggleSantriMark(id, action) {
   const it = (santriCache[santriCat] || []).find(x => x.id === id);
   if (!it) return;
-  if (action === 'ambil' && it.payment_status === 'belum_lunas') {
+  let qtyAdd = 0;
+  if (action === 'sebagian') {
+    const jml = Math.max(0, Number(it.jumlah ?? 0));
+    const qd = Math.min(jml, Math.max(0, Number(it.qty_diambil) || 0));
+    const rem = Math.max(0, jml - qd);
+    const input = prompt(`Ambil sebagian untuk "${it.nama}" (sisa ${rem} pcs).\nMasukkan jumlah diambil sekarang (1–${rem}):`, '1');
+    if (input === null) return;
+    qtyAdd = Math.floor(Number(input));
+    if (!Number.isFinite(qtyAdd) || qtyAdd < 1 || qtyAdd > rem) {
+      toast(`Jumlah harus antara 1 sampai ${rem}.`, 'err');
+      return;
+    }
+  }
+  if ((action === 'ambil' || action === 'sebagian') && it.payment_status === 'belum_lunas') {
     if (!confirm(`Peringatan: "${it.nama}" masih Belum Lunas. Tetap tandai sudah diambil?`)) return;
   }
   if (action === 'batal' && !confirm(`Batalkan status diambil untuk "${it.nama}"?`)) return;
@@ -1735,14 +1816,22 @@ async function toggleSantriMark(id, action) {
     const res = await loketApi('/api/pickups/mark', 'POST', {
       id,
       action,
+      qty_add: qtyAdd,
       expected_qty_diambil: Number(it.qty_diambil || 0),
       petugas: 'Koordinator'
     });
     const list = santriCache[santriCat] || [];
     const idx = list.findIndex(x => x.id === id);
     if (idx >= 0 && res.item) list[idx] = res.item;
+    if (res.sisa_info) santriSisaInfoCache[santriCat] = res.sisa_info;
     renderSantri();
-    toast(action === 'ambil' ? `Ditandai diambil: ${it.nama}` : `Dibatalkan: ${it.nama}`);
+    toast(
+      action === 'ambil'
+        ? `Ditandai diambil: ${it.nama}`
+        : action === 'sebagian'
+          ? `Diambil sebagian (+${qtyAdd} pcs): ${it.nama}`
+          : `Dibatalkan: ${it.nama}`
+    );
     await loadState();
   } catch (e) { toast(e.message, 'err'); }
 }
@@ -1750,11 +1839,13 @@ async function toggleSantriMark(id, action) {
 function openEditSantri(id) {
   const it = (santriCache[santriCat] || []).find(x => x.id === id);
   if (!it) return;
+  const isS = isSantriCatKoor(santriCat);
+  const defPay = isS ? 'belum_lunas' : 'lunas';
   $('esId').value = it.id;
   $('esNama').value = it.nama || '';
   $('esKamar').value = it.kelompok || '';
-  $('esJumlah').value = String(it.jumlah || (isSantriCatKoor(santriCat) ? 3 : 1));
-  $('esPay').value = ['lunas', 'belum_lunas', 'cod'].includes(it.payment_status) ? it.payment_status : 'belum_lunas';
+  $('esJumlah').value = String(it.jumlah ?? (isS ? 3 : 1));
+  $('esPay').value = ['lunas', 'belum_lunas', 'cod'].includes(it.payment_status) ? it.payment_status : defPay;
   $('esCatatan').value = it.catatan || '';
   $('editSantriModal').classList.remove('hidden');
 }
@@ -1762,10 +1853,11 @@ function openEditSantri(id) {
 async function deleteSantri(id) {
   const it = (santriCache[santriCat] || []).find(x => x.id === id);
   if (!it) return;
-  if (!confirm(`Hapus data "${it.nama}" (${it.jumlah || 1} pcs)?`)) return;
+  if (!confirm(`Hapus data "${it.nama}" (${Math.max(0, Number(it.jumlah ?? 0))} pcs)?`)) return;
   try {
-    await loketApi('/api/pickups/delete', 'POST', { id, petugas: 'Koordinator' });
+    const res = await loketApi('/api/pickups/delete', 'POST', { id, petugas: 'Koordinator' });
     santriCache[santriCat] = (santriCache[santriCat] || []).filter(x => x.id !== id);
+    if (res.sisa_info) santriSisaInfoCache[santriCat] = res.sisa_info;
     renderSantri();
     toast('Data dihapus.');
     await loadState();
@@ -1778,7 +1870,7 @@ document.querySelectorAll('[data-scat]').forEach(btn => {
     const isS = isSantriCatKoor(santriCat);
     $('sAddJml').value = isS ? '3' : '1';
     $('sAddPay').value = isS ? 'belum_lunas' : 'lunas';
-    loadSantri(santriCat, false);
+    loadSantri(santriCat, true);
   };
 });
 
@@ -1790,7 +1882,7 @@ $('btnSExportCsv').onclick = () => {
     rows.push([
       it.nama || '',
       it.kelompok || '',
-      it.jumlah || (isSantriCatKoor(santriCat) ? 3 : 1),
+      Math.max(0, Number(it.jumlah ?? 0)),
       payLabelText(it.payment_status),
       it.status === 'diambil' ? 'Diambil' : (it.status === 'sebagian' ? 'Sebagian' : 'Belum'),
       it.qty_diambil || 0,
@@ -1818,6 +1910,7 @@ $('btnSImportCsv').onclick = async () => {
   try {
     const r = await loketApi('/api/pickups/import-csv', 'POST', { kategori: santriCat, text, petugas: 'Koordinator' });
     $('sCsvText').value = ''; $('sCsvFile').value = '';
+    if (r.sisa_info) santriSisaInfoCache[santriCat] = r.sisa_info;
     const skipTxt = r.skipped_duplicates > 0 ? ` (${r.skipped_duplicates} duplikat dilewati)` : '';
     const warnTxt = r.quota_warning ? ` • ${r.quota_warning}` : '';
     toast(`Berhasil impor ${r.imported} data (${r.added_qty} pcs)${skipTxt}.${warnTxt}`, r.quota_warning ? 'err' : 'ok');
@@ -1835,7 +1928,7 @@ $('btnSAdd').onclick = async () => {
   if (!nama) return toast('Nama wajib diisi.', 'err');
   const isS = isSantriCatKoor(santriCat);
   try {
-    await loketApi('/api/pickups/add', 'POST', {
+    const res = await loketApi('/api/pickups/add', 'POST', {
       kategori: santriCat,
       nama,
       kelompok: $('sAddKamar').value.trim(),
@@ -1844,6 +1937,7 @@ $('btnSAdd').onclick = async () => {
       catatan: $('sAddCatatan').value.trim(),
       petugas: 'Koordinator'
     });
+    if (res.sisa_info) santriSisaInfoCache[santriCat] = res.sisa_info;
     $('sAddNama').value = ''; $('sAddKamar').value = ''; $('sAddJml').value = isS ? '3' : '1'; $('sAddPay').value = isS ? 'belum_lunas' : 'lunas'; $('sAddCatatan').value = '';
     toast('Data berhasil ditambahkan.');
     await loadSantri(santriCat, true);
@@ -1866,6 +1960,7 @@ $('btnEsSave').onclick = async () => {
     const list = santriCache[santriCat] || [];
     const idx = list.findIndex(x => x.id === Number($('esId').value));
     if (idx >= 0 && res.item) list[idx] = res.item;
+    if (res.sisa_info) santriSisaInfoCache[santriCat] = res.sisa_info;
     $('editSantriModal').classList.add('hidden');
     renderSantri();
     toast('Data diperbarui.');
@@ -1881,6 +1976,7 @@ $('btnSClear').onclick = async () => {
   try {
     const r = await loketApi('/api/pickups/clear-category', 'POST', { kategori: santriCat, confirm: 'HAPUS', petugas: 'Koordinator' });
     delete santriCache[santriCat];
+    if (r.sisa_info) santriSisaInfoCache[santriCat] = r.sisa_info;
     toast(`Tab ${label} dibersihkan (${r.deleted} data dihapus).`);
     await loadSantri(santriCat, true);
     await loadState();
@@ -1967,7 +2063,7 @@ $('btnKLogsExport').onclick = () => {
       l.nama || '',
       l.kelompok || '',
       l.qty || 0,
-      l.payment_status || '',
+      l.payment_status ? payLabelText(l.payment_status) : '',
       l.catatan || ''
     ]);
   }
