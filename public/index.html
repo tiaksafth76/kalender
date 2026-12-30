@@ -1296,7 +1296,7 @@ function renderKoor() {
 async function decideJoinAdmin(id, decision) {
   if (decision === 'reject' && !confirm('Tolak permintaan gabung ini?')) return;
   try {
-    await api('/api/admin/decide-join', 'POST', { id, decision }, true);
+    await api('/api/admin/decide-join', 'POST', { id, action: decision }, true);
     toast(decision === 'approve' ? 'Permintaan gabung di-ACC.' : 'Permintaan gabung ditolak.');
     await loadState();
   } catch (e) {
