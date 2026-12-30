@@ -110,10 +110,10 @@
     .row-main { min-width: 0; flex: 1; }
     .row-name { font-size: 14.5px; font-weight: 800; word-break: break-word; }
     .meta { font-size: 12px; color: var(--muted); margin-top: 2px; }
-    .badges { display: flex; gap: 5px; flex-wrap: wrap; margin-top: 5px; }
+    .badges { display: flex; gap: 5px; flex-wrap: wrap; margin-top: 6px; }
     .badge {
-      display: inline-block; padding: 2px 8px; border-radius: 999px;
-      font-size: 11px; font-weight: 700; white-space: nowrap;
+      display: inline-block; padding: 3px 9px; border-radius: 999px;
+      font-size: 11.5px; font-weight: 800; white-space: nowrap;
     }
     .b-ok { background: var(--ok-soft); color: var(--ok); }
     .b-warn { background: var(--warn-soft); color: var(--warn); }
@@ -166,7 +166,7 @@
     <section id="secLogin" class="card">
       <h2>Masuk Loket Pengambilan</h2>
       <div class="meta" style="margin-bottom:10px;">
-        Masukkan <b>PIN Loket</b> untuk Petugas Jaga, atau <b>PIN Koordinator</b> untuk akses penuh (Import CSV / Edit / Hapus / Status Bayar).
+        Masukkan <b>PIN Loket</b> untuk Petugas Jaga, atau <b>PIN Koordinator</b> untuk akses penuh (Import CSV / Edit / Hapus / Status Bayar / Pindah ke Order).
       </div>
       <label for="inPetugas">Nama Petugas Jaga</label>
       <input id="inPetugas" placeholder="Contoh: Ibnu / Zahro" autocomplete="name" />
@@ -302,7 +302,7 @@
         </select>
       </div>
       <label for="fCatatan">Catatan (opsional)</label>
-      <input id="fCatatan" placeholder="Contoh: Titip teman / pembeli langsung" />
+      <input id="fCatatan" placeholder="Contoh: Mukim (Lunas) / Cuti / Tidak Aktif" />
       <div id="fOverrideWrap" class="hidden" style="margin-top:10px;">
         <label style="display:flex; align-items:center; gap:8px; margin:0; cursor:pointer; color:var(--warn);">
           <input id="fOverride" type="checkbox" style="width:auto;" />
@@ -422,6 +422,22 @@
       return Math.max(0, Number(it?.jumlah ?? 0));
     }
 
+    function noteBadgesHtml(catatan) {
+      const c = String(catatan || '');
+      const low = c.toLowerCase();
+      let html = '';
+      if (low.includes('mukim')) {
+        html += `<span class="badge b-admin">MUKIM</span>`;
+      }
+      if (low.includes('cuti')) {
+        html += `<span class="badge b-warn">CUTI</span>`;
+      }
+      if (low.includes('tidak aktif') || low.includes('nonaktif')) {
+        html += `<span class="badge b-bad">TIDAK AKTIF</span>`;
+      }
+      return html;
+    }
+
     function defaultFormCat() {
       return (state.cat && state.cat !== 'riwayat' && state.cat !== 'sisa_bebas' && CAT_LABELS[state.cat]) ? state.cat : 'santri_putra';
     }
@@ -490,7 +506,9 @@
       edit: ['Edit', 'b-info'],
       import_csv: ['Impor CSV', 'b-info'],
       hapus: ['Hapus', 'b-bad'],
-      hapus_massal: ['Reset', 'b-bad']
+      hapus_massal: ['Reset', 'b-bad'],
+      ke_order: ['Ke Order', 'b-admin'],
+      kembali_santri: ['Ke Santri', 'b-info']
     };
 
     async function loadLogs() {
@@ -670,10 +688,12 @@
         const jumlah = qtyOf(it);
         const qd = Math.min(jumlah, Math.max(0, Number(it.qty_diambil) || (it.status === 'diambil' ? jumlah : 0)));
         const rem = Math.max(0, jumlah - qd);
-        const isDone = it.status === 'diambil';
+        const isDone = it.status === 'terkirim' || it.status === 'diambil';
         const isPartial = it.status === 'sebagian';
         const isBusy = state.busyId === it.id;
         const allowCancel = (isDone || isPartial) && canPetugasCancel(it);
+        const isMovedSantri = cat === 'po' && it.source === 'pindahan_santri';
+        const canMoveToOrder = isAdmin && (cat === 'santri_putra' || cat === 'santri_putri');
 
         const statusBadge = isDone
           ? '<span class="badge b-ok">Diambil</span>'
@@ -690,7 +710,9 @@
 
         const srcBadge = it.source === 'web_po'
           ? `<span class="badge b-info">Order${it.external_ref ? ' #' + esc(it.external_ref) : ''}</span>`
-          : '';
+          : (it.source === 'pindahan_santri' ? `<span class="badge b-admin">Pindahan Santri</span>` : '');
+
+        const noteBadges = noteBadgesHtml(it.catatan);
 
         return `
           <div class="row ${isDone ? 'done' : isPartial ? 'partial' : ''} ${isUnpaid ? 'unpaid' : ''}">
@@ -702,6 +724,7 @@
                   <span class="badge b-gray">${jumlah} pcs</span>
                   ${statusBadge}
                   ${payBadge}
+                  ${noteBadges}
                   ${srcBadge}
                 </div>
                 ${(!isDone && isUnpaid) ? `<div class="unpaid-note">⚠ Belum Lunas — tetap boleh diserahkan</div>` : ''}
@@ -710,7 +733,7 @@
             </div>
             <div class="row-actions">
               ${!isDone
-                ? `<button class="btn btn-ok btn-sm" data-act="ambil" data-id="${it.id}" ${isBusy ? 'disabled' : ''} type="button">${isPartial ? 'Ambil Sisa (' + rem + ')' : (isSantri ? 'Ceklis Diambil (' + jumlah + ')' : 'Ambil')}</button>`
+                ? `<button class="btn btn-ok btn-sm" data-act="ambil" data-id="${it.id}" ${(isBusy || jumlah < 1) ? 'disabled' : ''} type="button">${isPartial ? 'Ambil Sisa (' + rem + ')' : (isSantri ? 'Ceklis Diambil (' + jumlah + ')' : 'Ambil')}</button>`
                 : ''
               }
               ${(!isSantri && !isDone && rem > 1)
@@ -719,6 +742,14 @@
               }
               ${allowCancel
                 ? `<button class="btn btn-ghost btn-sm" data-act="batal" data-id="${it.id}" ${isBusy ? 'disabled' : ''} type="button">${isAdmin ? 'Batal' : 'Batal (10 mnt)'}</button>`
+                : ''
+              }
+              ${canMoveToOrder
+                ? `<button class="btn btn-primary btn-sm" data-act="ke_order" data-id="${it.id}" ${isBusy ? 'disabled' : ''} type="button">Ke Order</button>`
+                : ''
+              }
+              ${(isAdmin && isMovedSantri)
+                ? `<button class="btn btn-ghost btn-sm" data-act="kembali_santri" data-id="${it.id}" ${isBusy ? 'disabled' : ''} type="button">Kembalikan ke Santri</button>`
                 : ''
               }
               ${isAdmin
@@ -904,6 +935,7 @@
       if (!item) return;
 
       if (act === 'ambil') {
+        if (qtyOf(item) < 1) return showToast('Jumlah 0 pcs tidak bisa ditandai Diambil.', 'warn');
         if (item.payment_status === 'belum_lunas') {
           if (!confirm('Status pesanan "' + item.nama + '" masih Belum Lunas. Yakin tetap diserahkan?')) return;
         }
@@ -927,6 +959,49 @@
       if (act === 'batal') {
         if (!confirm('Batalkan semua status pengambilan untuk "' + item.nama + '"?')) return;
         return callMark(item, 'batal');
+      }
+      if (act === 'ke_order') {
+        if (!confirm(`Pindahkan "${item.nama}" ke tab Order (tidak memotong kuota Pre-Order web)?`)) return;
+        state.busyId = id;
+        renderAll();
+        try {
+          const data = await api('/api/pickups/move-to-order', {
+            method: 'POST',
+            body: JSON.stringify({ id, petugas: state.petugas })
+          });
+          entry.items = entry.items.filter(x => x.id !== id);
+          delete state.cache['po'];
+          if (data.sisa_info) state.sisaInfo = data.sisa_info;
+          showToast(`Dipindahkan ke Order: ${item.nama}`);
+        } catch (err) {
+          showToast(err.message, 'err');
+        } finally {
+          state.busyId = null;
+          renderAll();
+        }
+        return;
+      }
+      if (act === 'kembali_santri') {
+        if (!confirm(`Kembalikan "${item.nama}" dari tab Order ke tab Santri asalnya?`)) return;
+        state.busyId = id;
+        renderAll();
+        try {
+          const data = await api('/api/pickups/restore-to-santri', {
+            method: 'POST',
+            body: JSON.stringify({ id, petugas: state.petugas })
+          });
+          entry.items = entry.items.filter(x => x.id !== id);
+          delete state.cache['santri_putra'];
+          delete state.cache['santri_putri'];
+          if (data.sisa_info) state.sisaInfo = data.sisa_info;
+          showToast(`Dikembalikan ke tab Santri: ${item.nama}`);
+        } catch (err) {
+          showToast(err.message, 'err');
+        } finally {
+          state.busyId = null;
+          renderAll();
+        }
+        return;
       }
       if (act === 'edit') {
         return openFormEdit(item);
