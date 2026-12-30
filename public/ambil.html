@@ -183,8 +183,8 @@
         <button class="tab-btn active" data-cat="santri_putra" type="button">Santri Putra</button>
         <button class="tab-btn" data-cat="santri_putri" type="button">Santri Putri</button>
         <button class="tab-btn" data-cat="smp" type="button">SMP</button>
-        <button class="tab-btn" data-cat="po" type="button">PO</button>
-        <button class="tab-btn" data-cat="sisa_bebas" type="button">Sisa Bebas</button>
+        <button class="tab-btn" data-cat="po" type="button">Order</button>
+        <button class="tab-btn hidden" data-cat="sisa_bebas" type="button">Sisa Bebas</button>
         <button class="tab-btn" data-cat="riwayat" type="button">Riwayat</button>
       </div>
 
@@ -250,8 +250,7 @@
               <option value="santri_putra">Santri Putra</option>
               <option value="santri_putri">Santri Putri</option>
               <option value="smp">SMP</option>
-              <option value="po">PO</option>
-              <option value="sisa_bebas">Sisa Bebas</option>
+              <option value="po">Order</option>
             </select>
           </div>
           <div>
@@ -277,8 +276,7 @@
           <option value="santri_putra">Santri Putra</option>
           <option value="santri_putri">Santri Putri</option>
           <option value="smp">SMP</option>
-          <option value="po">PO</option>
-          <option value="sisa_bebas">Sisa Bebas</option>
+          <option value="po">Order</option>
         </select>
       </div>
       <label for="fNama">Nama Lengkap</label>
@@ -306,7 +304,7 @@
       <div id="fOverrideWrap" class="hidden" style="margin-top:10px;">
         <label style="display:flex; align-items:center; gap:8px; margin:0; cursor:pointer; color:var(--warn);">
           <input id="fOverride" type="checkbox" style="width:auto;" />
-          <span>Override batas kuota Sisa Bebas (khusus Koordinator)</span>
+          <span>Override batas kuota Pre-Order (khusus Koordinator)</span>
         </label>
       </div>
       <div style="display:flex; gap:8px; margin-top:14px;">
@@ -327,8 +325,7 @@
         <option value="santri_putra">Santri Putra</option>
         <option value="santri_putri">Santri Putri</option>
         <option value="smp">SMP</option>
-        <option value="po">PO</option>
-        <option value="sisa_bebas">Sisa Bebas</option>
+        <option value="po">Order</option>
       </select>
       <label for="impFile">Upload File CSV (opsional)</label>
       <input id="impFile" type="file" accept=".csv,.txt,text/csv,text/plain" />
@@ -375,7 +372,7 @@
       santri_putra: 'Santri Putra',
       santri_putri: 'Santri Putri',
       smp: 'SMP',
-      po: 'PO (Pre-Order)',
+      po: 'Order',
       sisa_bebas: 'Sisa Bebas'
     };
 
@@ -418,7 +415,7 @@
     }
 
     function defaultFormCat() {
-      return (state.cat && state.cat !== 'riwayat' && CAT_LABELS[state.cat]) ? state.cat : 'santri_putra';
+      return (state.cat && state.cat !== 'riwayat' && state.cat !== 'sisa_bebas' && CAT_LABELS[state.cat]) ? state.cat : 'santri_putra';
     }
 
     function fmtWib(iso) {
@@ -628,7 +625,8 @@
       const sisaBar = $('sisaInfoBar');
       if ((cat === 'sisa_bebas' || cat === 'po') && state.sisaInfo) {
         const si = state.sisaInfo;
-        sisaBar.textContent = `Kuota Pre-Order/Sisa: ${si.pool_total} pcs • Terpesan PO: ${si.po_total} pcs • Tercatat Sisa Bebas: ${si.sisa_used} pcs • Sisa Kuota Bebas: ${si.remaining} pcs`;
+        const sisaUsedTxt = si.sisa_used > 0 ? ` • Tercatat Sisa Lama: ${si.sisa_used} pcs` : '';
+        sisaBar.textContent = `Kuota Pre-Order: ${si.pool_total} pcs • Terpesan Order: ${si.po_total} pcs${sisaUsedTxt} • Sisa Kuota: ${si.remaining} pcs`;
         sisaBar.classList.remove('hidden');
       } else {
         sisaBar.classList.add('hidden');
@@ -683,7 +681,7 @@
             : (isSantri ? '<span class="badge b-ok">Lunas</span>' : '');
 
         const srcBadge = it.source === 'web_po'
-          ? `<span class="badge b-info">Web PO${it.external_ref ? ' #' + esc(it.external_ref) : ''}</span>`
+          ? `<span class="badge b-info">Order${it.external_ref ? ' #' + esc(it.external_ref) : ''}</span>`
           : '';
 
         return `
@@ -808,7 +806,7 @@
         $('fJumlah').value = isSantriCat(kat) ? '3' : '1';
         $('fPay').value = isSantriCat(kat) ? 'belum_lunas' : 'lunas';
       }
-      $('fOverrideWrap').classList.toggle('hidden', !(state.role === 'admin' && kat === 'sisa_bebas' && !state.editId));
+      $('fOverrideWrap').classList.toggle('hidden', !(state.role === 'admin' && ['po', 'sisa_bebas'].includes(kat) && !state.editId));
     }
 
     function logout() {
@@ -989,7 +987,7 @@
       if (isSantriCat(kat)) {
         $('impText').placeholder = 'Ahmad Fauzi,Al-Falah 2,3,Lunas,\nMuhammad Raka,Al-Hidayah 1,,Belum Lunas,';
       } else {
-        $('impText').placeholder = 'Budi Santoso,Umum,1,lunas,\nSiti Aminah,PO Web,1,cod,Bayar di loket';
+        $('impText').placeholder = 'Budi Santoso,Umum,1,lunas,\nSiti Aminah,Order,1,cod,Bayar di loket';
       }
     }
     $('impKat').addEventListener('change', updateImportHint);
