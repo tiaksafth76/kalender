@@ -59,6 +59,11 @@
       border-radius: var(--radius); padding: 12px 14px; margin-bottom: 14px;
       display: flex; justify-content: space-between; align-items: center; gap: 10px; flex-wrap: wrap;
     }
+    .stock-strip {
+      background: #f0fdfa; border: 1px solid #99f6e4; color: #134e4a;
+      border-radius: 10px; padding: 9px 12px; font-size: 12.5px; margin-top: 10px;
+    }
+    .stock-strip.warn { background: var(--warn-soft); border-color: #fde68a; color: #92400e; }
     h2 { margin: 0 0 10px; font-size: 16px; }
     h3 { margin: 14px 0 8px; font-size: 14px; color: var(--ink); }
     label { display: block; font-size: 12px; font-weight: 600; color: var(--muted); margin: 10px 0 4px; }
@@ -76,11 +81,12 @@
     }
     .check-row.empty { background: var(--warn-soft); border-color: #fde68a; color: #92400e; }
     .grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
-    @media (max-width: 520px) { .grid2 { grid-template-columns: 1fr; } }
+    .grid3 { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 10px; }
+    @media (max-width: 520px) { .grid2, .grid3 { grid-template-columns: 1fr; } }
     .btn {
       display: inline-flex; align-items: center; justify-content: center; gap: 6px;
       padding: 11px 14px; border-radius: 10px; border: 1px solid transparent;
-      font-size: 14px; font-weight: 700; cursor: pointer;
+      font-size: 14px; font-weight: 700; cursor: pointer; text-decoration: none;
     }
     .btn-primary { background: var(--brand); color: #fff; }
     .btn-primary:hover { background: var(--brand-dark); }
@@ -116,6 +122,8 @@
     .b-pending { background: #f3e8ff; color: #6b21a8; }
     .b-sisa { background: #fef3c7; color: #92400e; }
     .b-pindah { background: #e0f2fe; color: #0369a1; }
+    .b-warn { background: var(--warn-soft); color: var(--warn); }
+    .b-bad { background: var(--bad-soft); color: var(--bad); }
     .alert {
       padding: 10px 12px; border-radius: 10px; font-size: 13px; margin-bottom: 12px;
     }
@@ -136,6 +144,7 @@
     table { width: 100%; border-collapse: collapse; font-size: 12.5px; }
     th, td { text-align: left; padding: 8px 6px; border-bottom: 1px solid var(--line); vertical-align: top; }
     th { font-size: 11px; text-transform: uppercase; color: var(--muted); }
+    .total-row td { background: #f0fdfa; font-weight: 800; border-top: 2px solid #99f6e4; }
     .row-actions { display: flex; gap: 6px; flex-wrap: wrap; }
     .hidden { display: none !important; }
     .muted { color: var(--muted); font-size: 12px; }
@@ -154,10 +163,14 @@
     .skpi { border: 1px solid var(--line); border-radius: 10px; padding: 8px; text-align: center; background: #fff; }
     .skpi-num { font-size: 17px; font-weight: 900; }
     .skpi-lbl { font-size: 10.5px; color: var(--muted); font-weight: 700; text-transform: uppercase; }
-    .b-warn { background: var(--warn-soft); color: var(--warn); }
     .live-item-row {
       display: flex; justify-content: space-between; align-items: flex-start; gap: 8px; flex-wrap: wrap;
       padding: 8px 10px; border: 1px solid var(--line); border-radius: 10px; background: #f9fafb;
+    }
+    .zone-sel { width: auto; min-width: 92px; padding: 5px 7px; font-size: 12px; border-radius: 8px; }
+    .report-pre {
+      background: #f9fafb; border: 1px solid var(--line); border-radius: 10px;
+      padding: 12px; font-size: 12.5px; white-space: pre-wrap; font-family: inherit;
     }
   </style>
 </head>
@@ -237,12 +250,14 @@
               <button id="btnKoorLogout" class="btn btn-ghost btn-sm" type="button">Keluar Koor</button>
             </div>
           </div>
+          <div id="kStockStrip" class="stock-strip">Menghitung ringkasan stok...</div>
+
           <div class="tabs" style="margin-top:12px;">
             <button class="tab active" data-ktab="req">Antrean ACC <span id="badgeReqCount"></span></button>
             <button class="tab" data-ktab="live">Pantauan <span id="badgeLiveCount"></span></button>
             <button class="tab" data-ktab="items">Tujuan & Diambil</button>
             <button class="tab" data-ktab="santri">Data Loket</button>
-            <button class="tab" data-ktab="logs">Riwayat Loket</button>
+            <button class="tab" data-ktab="logs">Riwayat & Laporan</button>
             <button class="tab" data-ktab="plots">Plotingan</button>
             <button class="tab" data-ktab="couriers">Pengantar</button>
             <button class="tab" data-ktab="csv">Import & Reset</button>
@@ -260,7 +275,7 @@
           <div id="ktab-live" class="hidden">
             <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; flex-wrap:wrap;">
               <div class="muted">Plotingan, pengantar, dan tujuan yang sedang dalam pengantaran sekarang.</div>
-              <div style="display:flex; gap:6px; align-items:center;">
+              <div style="display:flex; gap:6px; align-items:center; flex-wrap:wrap;">
                 <select id="kLiveFilter" style="width:auto; padding:6px 10px; font-size:12px;">
                   <option value="all">Semua Tujuan</option>
                   <option value="pending">Belum & Tunda</option>
@@ -269,6 +284,7 @@
                 <button id="btnKLiveRefresh" class="btn btn-ghost btn-sm" type="button">Segarkan</button>
               </div>
             </div>
+            <input id="kLiveSearch" placeholder="Cari cepat nama rute / pengantar / tujuan / area..." style="margin-top:8px;" />
             <div class="skpi-grid">
               <div class="skpi"><div class="skpi-num" id="lvKpiPlot">0</div><div class="skpi-lbl">Rute Aktif</div></div>
               <div class="skpi"><div class="skpi-num" id="lvKpiTim">0</div><div class="skpi-lbl">Tim di Jalan</div></div>
@@ -329,7 +345,7 @@
 
             <h3 style="margin-top:20px;">Daftar Tujuan</h3>
             <div class="grid2">
-              <input id="kSearchItem" placeholder="Cari nama tujuan / area..." />
+              <input id="kSearchItem" placeholder="Cari nama tujuan / area / pengirim..." />
               <select id="kFilterPlot"><option value="">Semua Plotingan</option></select>
             </div>
             <div class="table-wrap" style="margin-top:10px;">
@@ -342,7 +358,7 @@
             </div>
           </div>
 
-          <!-- TAB: DATA LOKET (SINKRON KE LOKET AMBIL & PLOT PUTIH/SIAN) -->
+          <!-- TAB: DATA LOKET -->
           <div id="ktab-santri" class="hidden">
             <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; flex-wrap:wrap;">
               <div class="tabs" style="margin:0;">
@@ -368,12 +384,16 @@
             <h3>Import CSV / Tempel Daftar</h3>
             <div class="muted">
               Format kolom: <b>Nama, Kamar/Kelompok, Jumlah, Status Bayar (Lunas / Belum Lunas / COD), Catatan</b>.<br/>
-              Otomatis sinkron ke <b>Loket Ambil</b> dan baris terkait di Dashboard. Duplikat (nama + kamar/kelompok) dilewati otomatis.
+              Sekarang mendukung <b>0 pcs</b> dan mode <b>perbarui data lama</b> tanpa menghapus centang Sudah Diambil.
             </div>
             <label>Upload File CSV / TXT (Opsional)</label>
             <input id="sCsvFile" type="file" accept=".csv,.txt,text/csv,text/plain" />
             <label>Atau Tempel Langsung dari Excel / Sheets</label>
-            <textarea id="sCsvText" style="min-height:96px;" placeholder="Ahmad Fauzi,Al-Falah 2,3,Lunas,&#10;Budi Santoso,Al-Hidayah 1,,Belum Lunas,"></textarea>
+            <textarea id="sCsvText" style="min-height:96px;" placeholder="Ahmad Fauzi,Al-Falah 2,3,Lunas,&#10;Budi Santoso,Al-Hidayah 1,0,Belum Lunas,"></textarea>
+            <label class="check-row">
+              <input id="sCsvUpdateExisting" type="checkbox" checked />
+              <span><b>Perbarui data lama</b> bila nama & kamar/kelompok sudah ada (tanpa menghapus centang Sudah Diambil)</span>
+            </label>
             <div class="bar-top">
               <button id="btnSImportCsv" class="btn btn-primary btn-sm" type="button">Import Data</button>
             </div>
@@ -384,7 +404,7 @@
               <div><label id="sAddKamarLbl">Kamar</label><input id="sAddKamar" placeholder="Contoh: Al-Falah 2" /></div>
             </div>
             <div class="grid2">
-              <div><label id="sAddJmlLbl">Jumlah (default 3)</label><input id="sAddJml" type="number" min="1" value="3" /></div>
+              <div><label id="sAddJmlLbl">Jumlah (default 3)</label><input id="sAddJml" type="number" min="0" value="3" /></div>
               <div>
                 <label>Status Bayar</label>
                 <select id="sAddPay">
@@ -433,70 +453,139 @@
             </div>
           </div>
 
-          <!-- TAB: RIWAYAT LOKET -->
+          <!-- TAB: RIWAYAT & LAPORAN -->
           <div id="ktab-logs" class="hidden">
-            <div class="card">
-              <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; flex-wrap:wrap; margin-bottom:8px;">
-                <h2 style="margin:0;">Riwayat Loket Pengambilan</h2>
-                <div class="row-actions" style="margin:0;">
-                  <button class="btn btn-ghost btn-sm" id="btnKLogsExport" type="button">Export CSV</button>
-                  <button class="btn btn-ghost btn-sm" id="btnKLogsRefresh" type="button">Refresh</button>
+            <div class="tabs">
+              <button class="tab active" type="button" data-ltab="loket">Riwayat Loket & Audit</button>
+              <button class="tab" type="button" data-ltab="antar">Riwayat Antar Kurir</button>
+              <button class="tab" type="button" data-ltab="laporan">Laporan Harian Salin</button>
+            </div>
+
+            <!-- SUB-TAB: RIWAYAT LOKET & AUDIT -->
+            <div id="ltab-loket">
+              <div class="card" style="padding:12px;">
+                <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; flex-wrap:wrap; margin-bottom:8px;">
+                  <h2 style="margin:0;">Riwayat Loket & Audit Sistem</h2>
+                  <div class="row-actions" style="margin:0;">
+                    <button class="btn btn-ghost btn-sm" id="btnKLogsExport" type="button">Export CSV</button>
+                    <button class="btn btn-ghost btn-sm" id="btnKLogsRefresh" type="button">Refresh</button>
+                  </div>
+                </div>
+                <div class="grid2">
+                  <div>
+                    <label style="margin-top:0;">Tanggal</label>
+                    <input id="klTanggal" type="date" />
+                  </div>
+                  <div>
+                    <label style="margin-top:0;">Petugas / Penjaga</label>
+                    <select id="klPetugas"><option value="">Semua Petugas</option></select>
+                  </div>
+                </div>
+                <div class="grid2">
+                  <div>
+                    <label>Kategori</label>
+                    <select id="klKategori">
+                      <option value="">Semua Kategori</option>
+                      <option value="santri_putra">Santri Putra</option>
+                      <option value="santri_putri">Santri Putri</option>
+                      <option value="smp">SMP</option>
+                      <option value="po">Order</option>
+                      <option value="sisa_bebas">Sisa Bebas</option>
+                      <option value="transport">Transport</option>
+                      <option value="items">Tujuan / Buka Kunci</option>
+                    </select>
+                  </div>
+                  <div>
+                    <label>Aksi</label>
+                    <select id="klAksi">
+                      <option value="">Semua Aksi</option>
+                      <option value="ambil">Ambil</option>
+                      <option value="sebagian">Sebagian</option>
+                      <option value="batal">Batal</option>
+                      <option value="tambah">Tambah</option>
+                      <option value="edit">Edit</option>
+                      <option value="import_csv">Impor CSV</option>
+                      <option value="ke_order">Ke Order</option>
+                      <option value="kembali_santri">Kembali Santri</option>
+                      <option value="order_meta">Verifikasi / Resi</option>
+                      <option value="batal_order">Batal Order</option>
+                      <option value="ubah_transport">Ubah Transport</option>
+                      <option value="buka_kunci">Buka Kunci</option>
+                      <option value="hapus">Hapus</option>
+                      <option value="hapus_massal">Reset</option>
+                    </select>
+                  </div>
+                </div>
+                <label>Cari nama santri / kamar / petugas</label>
+                <input id="klSearch" type="search" placeholder="Cari..." />
+                <div class="table-wrap" style="margin-top:10px;">
+                  <table>
+                    <thead>
+                      <tr>
+                        <th>Waktu (WIB)</th>
+                        <th>Petugas</th>
+                        <th>Aksi</th>
+                        <th>Nama / Keterangan</th>
+                        <th>Jumlah / Status</th>
+                      </tr>
+                    </thead>
+                    <tbody id="klTableBody">
+                      <tr><td colspan="5" class="muted">Klik tab untuk memuat riwayat...</td></tr>
+                    </tbody>
+                  </table>
                 </div>
               </div>
-              <div class="grid2">
-                <div>
-                  <label style="margin-top:0;">Tanggal</label>
-                  <input id="klTanggal" type="date" />
+            </div>
+
+            <!-- SUB-TAB: RIWAYAT ANTAR KURIR -->
+            <div id="ltab-antar" class="hidden">
+              <div class="card" style="padding:12px;">
+                <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; flex-wrap:wrap; margin-bottom:8px;">
+                  <h2 style="margin:0;">Riwayat Antar Kurir</h2>
+                  <div class="row-actions" style="margin:0;">
+                    <button class="btn btn-ghost btn-sm" id="btnKAntarExport" type="button">Export CSV</button>
+                  </div>
                 </div>
-                <div>
-                  <label style="margin-top:0;">Petugas / Penjaga</label>
-                  <select id="klPetugas"><option value="">Semua Petugas</option></select>
-                </div>
-              </div>
-              <div class="grid2">
-                <div>
-                  <label>Kategori</label>
-                  <select id="klKategori">
-                    <option value="">Semua Kategori</option>
-                    <option value="santri_putra">Santri Putra</option>
-                    <option value="santri_putri">Santri Putri</option>
-                    <option value="smp">SMP</option>
-                    <option value="po">Order</option>
-                    <option value="sisa_bebas">Sisa Bebas</option>
+                <div class="grid2">
+                  <select id="kaDateFilter">
+                    <option value="today">Hari Ini</option>
+                    <option value="yesterday">Kemarin</option>
+                    <option value="all" selected>Semua Tanggal</option>
                   </select>
+                  <input id="kaSearch" placeholder="Cari nama pengantar / tujuan / rute..." />
                 </div>
-                <div>
-                  <label>Aksi</label>
-                  <select id="klAksi">
-                    <option value="">Semua Aksi</option>
-                    <option value="ambil">Ambil</option>
-                    <option value="sebagian">Sebagian</option>
-                    <option value="batal">Batal</option>
-                    <option value="tambah">Tambah</option>
-                    <option value="edit">Edit</option>
-                    <option value="import_csv">Impor CSV</option>
-                    <option value="hapus">Hapus</option>
-                    <option value="hapus_massal">Reset</option>
-                  </select>
+                <div class="table-wrap" style="margin-top:10px;">
+                  <table>
+                    <thead>
+                      <tr>
+                        <th>Waktu (WIB)</th>
+                        <th>Pengantar</th>
+                        <th>Tujuan & Rute</th>
+                        <th>Jml & Status</th>
+                      </tr>
+                    </thead>
+                    <tbody id="kaTableBody"></tbody>
+                  </table>
                 </div>
               </div>
-              <label>Cari nama santri / kamar / petugas</label>
-              <input id="klSearch" type="search" placeholder="Cari..." />
-              <div class="table-wrap" style="margin-top:10px;">
-                <table>
-                  <thead>
-                    <tr>
-                      <th>Waktu (WIB)</th>
-                      <th>Petugas</th>
-                      <th>Aksi</th>
-                      <th>Nama / Kamar</th>
-                      <th>Jumlah / Status</th>
-                    </tr>
-                  </thead>
-                  <tbody id="klTableBody">
-                    <tr><td colspan="5" class="muted">Klik tab untuk memuat riwayat...</td></tr>
-                  </tbody>
-                </table>
+            </div>
+
+            <!-- SUB-TAB: LAPORAN HARIAN SALIN -->
+            <div id="ltab-laporan" class="hidden">
+              <div class="card" style="padding:12px;">
+                <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; flex-wrap:wrap; margin-bottom:8px;">
+                  <h2 style="margin:0;">Laporan Harian Siap Salin (WA)</h2>
+                  <div class="row-actions" style="margin:0;">
+                    <select id="lapDateFilter" style="width:auto; padding:6px 10px; font-size:12px;">
+                      <option value="today" selected>Hari Ini</option>
+                      <option value="yesterday">Kemarin</option>
+                      <option value="all">Semua Hari</option>
+                    </select>
+                    <button class="btn btn-primary btn-sm" id="btnCopyLaporan" type="button">Salin Laporan WA</button>
+                  </div>
+                </div>
+                <div class="muted" style="margin-bottom:8px;">Otomatis memisahkan Diantar Kurir, Diambil di Loket, Order/Paket, dan status Uang Transport.</div>
+                <pre id="lapPreview" class="report-pre">Memuat laporan...</pre>
               </div>
             </div>
           </div>
@@ -551,8 +640,13 @@
             <input id="kCsvFile" type="file" accept=".csv,.txt,text/csv,text/plain" />
             <label>Atau Tempel Data di Sini</label>
             <textarea id="kCsvText" style="min-height:130px;" placeholder="Kuning,rumah,Ndalem Ibu Nyai,Pengasuh PPDS,,25,&quot;Fajar, Raka, Galih&quot;"></textarea>
+            <label class="check-row">
+              <input id="kCsvUpdateExisting" type="checkbox" checked />
+              <span><b>Perbarui data lama</b> bila nama tujuan sudah ada (tanpa menghapus status Terkirim / pengantar)</span>
+            </label>
             <div class="bar-top">
               <button id="btnKImportCsv" class="btn btn-primary btn-sm" type="button">Import Data Tujuan</button>
+              <button id="btnBackupAllCsv" class="btn btn-ghost btn-sm" type="button">Download Backup Lengkap (CSV)</button>
             </div>
 
             <div class="danger-zone">
@@ -567,23 +661,42 @@
 
           <!-- TAB: TARIF & REKAP -->
           <div id="ktab-tarif" class="hidden">
-            <h3>Pengaturan Tarif Transport</h3>
-            <div class="grid2">
-              <div><label>Tarif Motor (Rp)</label><input id="tMotor" type="number" min="0" /></div>
-              <div><label>Tarif Mobil (Rp)</label><input id="tMobil" type="number" min="0" /></div>
+            <h3>Pengaturan Tarif Default Transport (Per Plotingan)</h3>
+            <div class="grid3">
+              <div><label>Motor Dekat (Rp)</label><input id="tMotorDekat" type="number" min="0" /></div>
+              <div><label>Motor Sedang (Rp)</label><input id="tMotorSedang" type="number" min="0" /></div>
+              <div><label>Motor Jauh (Rp)</label><input id="tMotorJauh" type="number" min="0" /></div>
             </div>
-            <label>Tarif Gabung / Ikut (Opsional, Rp)</label>
-            <input id="tIkut" type="number" min="0" />
+            <div class="grid2">
+              <div><label>Mobil (Rp)</label><input id="tMobil" type="number" min="0" /></div>
+              <div><label>Ikut / Bonceng (Rp)</label><input id="tIkut" type="number" min="0" /></div>
+            </div>
+            <div class="muted" style="margin-top:6px;">
+              Uang transport cair <b>hanya jika minimal 1 titik benar-benar diantar & terkirim oleh kurir</b> (tidak termasuk Diambil Sendiri & Loket Pengambilan).
+            </div>
             <div class="bar-top">
-              <button id="btnSaveTarif" class="btn btn-primary btn-sm" type="button">Simpan Tarif</button>
+              <button id="btnSaveTarif" class="btn btn-primary btn-sm" type="button">Simpan Tarif Default</button>
               <button id="btnExportCsv" class="btn btn-ghost btn-sm" type="button">Export Rekap Plotingan (CSV)</button>
               <button id="btnExportItemsCsv" class="btn btn-ghost btn-sm" type="button">Export Rincian Tujuan (CSV)</button>
             </div>
-            <h3 style="margin-top:16px;">Rekap Pengantaran</h3>
+
+            <h3 style="margin-top:18px;">Rekap Pengantaran & Uang Transport</h3>
             <div class="table-wrap">
               <table>
-                <thead><tr><th>Plotingan</th><th>Tim & Bantuan</th><th>Kendaraan</th><th>Tarif</th><th>Status</th></tr></thead>
+                <thead><tr><th>Plotingan</th><th>Pengantar (Semua Tercatat)</th><th>Zona & Kendaraan</th><th>Transport</th><th>Status & Cair</th></tr></thead>
                 <tbody id="kRecapBody"></tbody>
+              </table>
+            </div>
+
+            <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; flex-wrap:wrap; margin-top:20px;">
+              <h3 style="margin:0;">Peringkat Pengantar (Kurir Nyata)</h3>
+              <button id="btnExportRankCsv" class="btn btn-ghost btn-sm" type="button">Export Peringkat (CSV)</button>
+            </div>
+            <div class="muted" style="margin:4px 0 8px;">Dihitung otomatis dari titik <b>Terkirim</b> oleh kurir (menggabungkan penulisan nama beda huruf besar/kecil & spasi).</div>
+            <div class="table-wrap">
+              <table>
+                <thead><tr><th>#</th><th>Nama Pengantar</th><th>Titik</th><th>Total pcs</th></tr></thead>
+                <tbody id="kRankBody"></tbody>
               </table>
             </div>
           </div>
@@ -637,7 +750,7 @@
       <input id="esNama" />
       <div class="grid2">
         <div><label>Kamar / Kelompok</label><input id="esKamar" /></div>
-        <div><label>Jumlah (pcs)</label><input id="esJumlah" type="number" min="1" /></div>
+        <div><label>Jumlah (pcs)</label><input id="esJumlah" type="number" min="0" /></div>
       </div>
       <label>Status Bayar</label>
       <select id="esPay">
@@ -719,6 +832,11 @@ const $ = id => document.getElementById(id);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, m => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[m]));
 const norm = s => String(s || '').trim().toLowerCase();
 const qtyOf = item => Math.max(0, Number(item?.jumlah ?? 0));
+const isLoketProtected = name => {
+  const p = String(name || '');
+  return p.includes('Diambil Sendiri') || p === 'Loket Pengambilan';
+};
+const rpFmt = n => 'Rp ' + (Number(n) || 0).toLocaleString('id-ID');
 
 function waLink(raw) {
   let d = String(raw || '').replace(/\D+/g, '');
@@ -726,6 +844,88 @@ function waLink(raw) {
   if (d.startsWith('0')) d = '62' + d.slice(1);
   else if (d.startsWith('8')) d = '62' + d;
   return `https://wa.me/${d}`;
+}
+
+function extractPhoneFromText(txt) {
+  const m = String(txt || '').match(/(?:\+?62|0)8\d{7,12}/);
+  return m ? m[0] : '';
+}
+
+function getWibDateStr(offsetDays = 0) {
+  const d = new Date(Date.now() + offsetDays * 86400000);
+  const parts = new Intl.DateTimeFormat('en-GB', {
+    timeZone: 'Asia/Jakarta', year: 'numeric', month: '2-digit', day: '2-digit'
+  }).formatToParts(d);
+  const mp = {};
+  for (const p of parts) mp[p.type] = p.value;
+  return `${mp.year}-${mp.month}-${mp.day}`;
+}
+
+function matchDateFilter(wibStr, mode) {
+  if (mode === 'all') return true;
+  const s = String(wibStr || '');
+  if (mode === 'today') return s.startsWith(getWibDateStr(0));
+  if (mode === 'yesterday') return s.startsWith(getWibDateStr(-1));
+  return true;
+}
+
+function splitCourierNames(str) {
+  return String(str || '').split(/[,;&/]+/).map(s => s.replace(/\s+/g, ' ').trim()).filter(Boolean);
+}
+
+function getPlotCourierItems(plotId) {
+  return state.items.filter(i =>
+    i.plotting_id === plotId &&
+    i.status === 'terkirim' &&
+    !isLoketProtected(i.petugas_nama)
+  );
+}
+
+function computePlotTransport(plot) {
+  const cfg = (state.plot_tarif_map || {})[String(plot.id)] || {};
+  const courierItems = getPlotCourierItems(plot.id);
+  const courierTitik = courierItems.length;
+  const courierPcs = courierItems.reduce((s, i) => s + qtyOf(i), 0);
+  const zona = cfg.zona || 'sedang';
+  const isVoid = Boolean(cfg.void);
+  const isPaid = Boolean(cfg.paid);
+  const kn = norm(plot.kendaraan);
+
+  let baseTarif = 0;
+  if (cfg.custom !== undefined && cfg.custom !== null && String(cfg.custom).trim() !== '') {
+    baseTarif = Math.max(0, Math.floor(Number(cfg.custom) || 0));
+  } else if (kn.includes('mobil')) {
+    baseTarif = Math.max(0, Number(state.settings.tarif_mobil || 50000));
+  } else if (kn.includes('motor')) {
+    if (zona === 'dekat') baseTarif = Math.max(0, Number(state.settings.tarif_motor_dekat || 15000));
+    else if (zona === 'jauh') baseTarif = Math.max(0, Number(state.settings.tarif_motor_jauh || 35000));
+    else baseTarif = Math.max(0, Number(state.settings.tarif_motor_sedang || state.settings.tarif_motor || 20000));
+  } else {
+    baseTarif = Math.max(0, Number(state.settings.tarif_ikut || 0));
+  }
+
+  const eligible = !isVoid && courierTitik >= 1;
+  const amount = eligible ? baseTarif : 0;
+  return { cfg, zona, isVoid, isPaid, courierTitik, courierPcs, baseTarif, eligible, amount };
+}
+
+function computeRanking() {
+  const map = new Map();
+  for (const it of state.items) {
+    if (it.status !== 'terkirim' || isLoketProtected(it.petugas_nama)) continue;
+    const names = splitCourierNames(it.petugas_nama);
+    if (!names.length) continue;
+    const pcs = qtyOf(it);
+    for (const nm of names) {
+      const key = norm(nm);
+      if (!key) continue;
+      if (!map.has(key)) map.set(key, { nama: nm, titik: 0, pcs: 0 });
+      const row = map.get(key);
+      row.titik += 1;
+      row.pcs += pcs;
+    }
+  }
+  return [...map.values()].sort((a, b) => b.titik - a.titik || b.pcs - a.pcs || a.nama.localeCompare(b.nama, 'id'));
 }
 
 const urlParams = new URLSearchParams(location.search);
@@ -752,6 +952,29 @@ function formatHelpersText(plot) {
   const hs = plot.helpers || [];
   if (!hs.length) return '';
   return hs.map(h => `${h.actor_names} [${h.kendaraan}]`).join('; ');
+}
+
+function getAllRecordedTeamText(plot) {
+  const seen = new Set();
+  const main = [];
+  for (const n of [plot.petugas, plot.petugas_2, plot.petugas_3]) {
+    const t = String(n || '').trim();
+    if (t && !seen.has(norm(t))) { seen.add(norm(t)); main.push(t); }
+  }
+  for (const h of (plot.helpers || [])) {
+    for (const nm of splitCourierNames(h.actor_names)) {
+      if (!seen.has(norm(nm))) { seen.add(norm(nm)); main.push(`${nm} (bantuan)`); }
+    }
+  }
+  // Tambahan: tangkap nama pengantar yang tercatat langsung di items terkirim
+  const extras = [];
+  for (const it of getPlotCourierItems(plot.id)) {
+    for (const nm of splitCourierNames(it.petugas_nama)) {
+      if (!seen.has(norm(nm))) { seen.add(norm(nm)); extras.push(nm); }
+    }
+  }
+  if (extras.length) main.push(...extras.map(x => `${x} (antar)`));
+  return main.join(', ') || '-';
 }
 
 function getSisaPool() {
@@ -819,24 +1042,32 @@ function getDeviceToken() {
   return t;
 }
 
-function saveSession(obj) {
-  localStorage.setItem('kalender_session', JSON.stringify(obj));
-}
-
+function saveSession(obj) { localStorage.setItem('kalender_session', JSON.stringify(obj)); }
 function loadSession() {
   try { return JSON.parse(localStorage.getItem('kalender_session') || 'null'); }
   catch { return null; }
 }
-
 function getSelectedActors() {
-  const arr = [$('selP1').value, $('selP2').value, $('selP3').value]
-    .map(v => v.trim()).filter(Boolean);
+  const arr = [$('selP1').value, $('selP2').value, $('selP3').value].map(v => v.trim()).filter(Boolean);
   return [...new Set(arr)];
 }
 
-let state = { settings: {}, couriers: [], plottings: [], items: [], item_requests: [], join_requests: [], pickup_summary: {}, loket_reserved_po_sisa: 0, sisa_info: null };
+let state = {
+  settings: {},
+  plot_tarif_map: {},
+  order_meta_map: {},
+  couriers: [],
+  plottings: [],
+  items: [],
+  item_requests: [],
+  join_requests: [],
+  pickup_summary: {},
+  loket_reserved_po_sisa: 0,
+  sisa_info: null
+};
 let adminPin = sessionStorage.getItem('kalender_admin_pin') || '';
 let activeKTab = 'req';
+let activeLTab = 'loket';
 let firstLoadDone = false;
 
 function toast(msg, type = 'ok') {
@@ -848,14 +1079,25 @@ function toast(msg, type = 'ok') {
   window.__tt = setTimeout(() => el.classList.add('hidden'), 6000);
 }
 
+async function copyText(text, okMsg = 'Berhasil disalin!') {
+  try {
+    await navigator.clipboard.writeText(text);
+    toast(okMsg);
+  } catch {
+    const ta = document.createElement('textarea');
+    ta.value = text;
+    document.body.appendChild(ta);
+    ta.select();
+    document.execCommand('copy');
+    document.body.removeChild(ta);
+    toast(okMsg);
+  }
+}
+
 async function api(url, method = 'GET', body = null, useAdmin = false) {
   const headers = { 'Content-Type': 'application/json' };
   if (useAdmin && adminPin) headers['X-Admin-Pin'] = adminPin;
-  const res = await fetch(url, {
-    method,
-    headers,
-    body: body ? JSON.stringify(body) : null
-  });
+  const res = await fetch(url, { method, headers, body: body ? JSON.stringify(body) : null });
   const data = await res.json().catch(() => ({ ok: false, error: 'Respon server tidak valid.' }));
   if (!res.ok || data.ok === false) {
     const err = new Error(data.error || 'Terjadi kesalahan.');
@@ -885,22 +1127,21 @@ async function loadState() {
   const qs = `?device_token=${encodeURIComponent(token)}&actors=${encodeURIComponent(checkActors.join(','))}`;
 
   state = await api('/api/state' + qs, 'GET', null, Boolean(adminPin));
+  if (!state.plot_tarif_map) state.plot_tarif_map = {};
+  if (!state.order_meta_map) state.order_meta_map = {};
 
   const minePlot = state.plottings.find(p => p.is_mine);
   if (!firstLoadDone) {
     firstLoadDone = true;
-    if (forceKoorMode) {
-      showKoorView(true);
-    } else if (!isSwitchMode && minePlot && saved?.mode === 'courier') {
+    if (forceKoorMode) showKoorView(true);
+    else if (!isSwitchMode && minePlot && saved?.mode === 'courier') {
       window.location.replace(`/app.html?tab=rute&plot=${minePlot.id}`);
       return;
     }
   }
 
   const lockIdentity = Boolean(minePlot);
-  ['selP1', 'selP2', 'selP3', 'selKendaraan'].forEach(id => {
-    $(id).disabled = lockIdentity;
-  });
+  ['selP1', 'selP2', 'selP3', 'selKendaraan'].forEach(id => { $(id).disabled = lockIdentity; });
   $('identityHint').innerHTML = lockIdentity
     ? `<b style="color:#b45309;">Perangkat terkunci</b> karena masih aktif di rute <b>${esc(minePlot.nama_rute)}</b>. Akhiri/keluar dari rute dulu untuk ganti nama.`
     : `Pilih nama pengantar (1–3 orang) — plotingan rekomendasi timmu otomatis naik ke paling atas.`;
@@ -915,10 +1156,7 @@ async function loadState() {
 
 function renderActiveBanner(minePlot) {
   const el = $('activeBanner');
-  if (!minePlot) {
-    el.classList.add('hidden');
-    return;
-  }
+  if (!minePlot) { el.classList.add('hidden'); return; }
   const roleLabel = minePlot.is_helper ? ' (Anggota Gabung)' : '';
   el.innerHTML = `
     <div>
@@ -928,9 +1166,7 @@ function renderActiveBanner(minePlot) {
     <button class="btn btn-ok btn-sm" id="btnResumeTop" type="button">Lanjut ke Rute</button>
   `;
   el.classList.remove('hidden');
-  $('btnResumeTop').onclick = () => {
-    window.location.href = `/app.html?tab=rute&plot=${minePlot.id}`;
-  };
+  $('btnResumeTop').onclick = () => { window.location.href = `/app.html?tab=rute&plot=${minePlot.id}`; };
 }
 
 function renderCouriersDropdown() {
@@ -940,7 +1176,6 @@ function renderCouriersDropdown() {
   $('selP1').innerHTML = `<option value="">-- Pilih Pengantar 1 --</option>` + opts;
   $('selP2').innerHTML = `<option value="">-- Tidak ada --</option>` + opts;
   $('selP3').innerHTML = `<option value="">-- Tidak ada --</option>` + opts;
-
   $('selP1').value = prev[0] || (saved?.actors?.[0] || '');
   $('selP2').value = prev[1] || (saved?.actors?.[1] || '');
   $('selP3').value = prev[2] || (saved?.actors?.[2] || '');
@@ -999,16 +1234,9 @@ function renderPlotList(minePlot) {
     } else if (p.status === 'selesai') {
       actionHtml = `<button class="btn btn-ghost btn-sm" type="button" disabled>Sudah Selesai</button>`;
     } else if (p.status === 'dalam_pengiriman') {
-      if (p.my_pending_join_id) {
-        actionHtml = `
-          <div class="row-actions">
-            <span class="badge b-pending" style="align-self:center;">Menunggu ACC Pemegang Awal</span>
-            <button class="btn btn-danger btn-sm" type="button" data-canceljoin="${p.my_pending_join_id}">Batalkan Pengajuan</button>
-          </div>
-        `;
-      } else {
-        actionHtml = `<button class="btn btn-warn btn-sm" type="button" data-join="${p.id}" ${deviceLocked ? 'disabled' : ''}>Ajukan Gabung ke Rute</button>`;
-      }
+      actionHtml = p.my_pending_join_id
+        ? `<div class="row-actions"><span class="badge b-pending" style="align-self:center;">Menunggu ACC Pemegang Awal</span><button class="btn btn-danger btn-sm" type="button" data-canceljoin="${p.my_pending_join_id}">Batalkan Pengajuan</button></div>`
+        : `<button class="btn btn-warn btn-sm" type="button" data-join="${p.id}" ${deviceLocked ? 'disabled' : ''}>Ajukan Gabung ke Rute</button>`;
     } else {
       actionHtml = `<button class="btn btn-primary btn-sm" type="button" data-claim="${p.id}" ${deviceLocked ? 'disabled' : ''}>Ambil Rute & Mulai</button>`;
     }
@@ -1032,82 +1260,79 @@ function renderPlotList(minePlot) {
     `;
   }).join('');
 
-  box.querySelectorAll('[data-resume]').forEach(btn => {
-    btn.onclick = () => { window.location.href = `/app.html?tab=rute&plot=${Number(btn.dataset.resume)}`; };
-  });
-  box.querySelectorAll('[data-claim]').forEach(btn => {
-    btn.onclick = () => handleClaim(Number(btn.dataset.claim));
-  });
-  box.querySelectorAll('[data-join]').forEach(btn => {
-    btn.onclick = () => handleRequestJoin(Number(btn.dataset.join));
-  });
-  box.querySelectorAll('[data-canceljoin]').forEach(btn => {
-    btn.onclick = () => handleCancelJoin(Number(btn.dataset.canceljoin));
-  });
+  box.querySelectorAll('[data-resume]').forEach(btn => { btn.onclick = () => { window.location.href = `/app.html?tab=rute&plot=${Number(btn.dataset.resume)}`; }; });
+  box.querySelectorAll('[data-claim]').forEach(btn => { btn.onclick = () => handleClaim(Number(btn.dataset.claim)); });
+  box.querySelectorAll('[data-join]').forEach(btn => { btn.onclick = () => handleRequestJoin(Number(btn.dataset.join)); });
+  box.querySelectorAll('[data-canceljoin]').forEach(btn => { btn.onclick = () => handleCancelJoin(Number(btn.dataset.canceljoin)); });
 }
 
 async function handleClaim(plotId) {
   const actors = getSelectedActors();
   const kendaraan = $('selKendaraan').value;
-  if (!actors.length) {
-    toast('Pilih minimal Pengantar 1 terlebih dahulu.', 'err');
-    $('selP1').focus();
-    return;
-  }
-  if (!norm(kendaraan).includes('motor') && !norm(kendaraan).includes('mobil')) {
-    toast('Untuk membuka rute baru, wajib pilih Motor atau Mobil.', 'err');
-    $('selKendaraan').focus();
-    return;
-  }
+  if (!actors.length) { toast('Pilih minimal Pengantar 1 terlebih dahulu.', 'err'); $('selP1').focus(); return; }
+  if (!norm(kendaraan).includes('motor') && !norm(kendaraan).includes('mobil')) { toast('Untuk membuka rute baru, wajib pilih Motor atau Mobil.', 'err'); $('selKendaraan').focus(); return; }
   try {
-    await api('/api/claim-route', 'POST', {
-      plotting_id: plotId,
-      device_token: getDeviceToken(),
-      actor_names: actors,
-      kendaraan
-    });
+    await api('/api/claim-route', 'POST', { plotting_id: plotId, device_token: getDeviceToken(), actor_names: actors, kendaraan });
     saveSession({ mode: 'courier', actors, kendaraan, activePlotId: plotId });
     window.location.href = `/app.html?tab=rute&plot=${plotId}`;
-  } catch (e) {
-    toast(e.message, 'err');
-  }
+  } catch (e) { toast(e.message, 'err'); }
 }
 
 async function handleRequestJoin(plotId) {
   const actors = getSelectedActors();
   const kendaraan = $('selKendaraan').value;
-  if (!actors.length) {
-    toast('Pilih minimal Pengantar 1 terlebih dahulu.', 'err');
-    $('selP1').focus();
-    return;
-  }
+  if (!actors.length) { toast('Pilih minimal Pengantar 1 terlebih dahulu.', 'err'); $('selP1').focus(); return; }
   try {
-    await api('/api/request-join', 'POST', {
-      plotting_id: plotId,
-      device_token: getDeviceToken(),
-      actor_names: actors,
-      kendaraan
-    });
+    await api('/api/request-join', 'POST', { plotting_id: plotId, device_token: getDeviceToken(), actor_names: actors, kendaraan });
     saveSession({ mode: 'courier', actors, kendaraan, activePlotId: plotId });
     toast('Permintaan gabung terkirim! Menunggu ACC dari pemegang rute awal.');
     await loadState();
-  } catch (e) {
-    toast(e.message, 'err');
-  }
+  } catch (e) { toast(e.message, 'err'); }
 }
 
 async function handleCancelJoin(joinId) {
   if (!confirm('Batalkan pengajuan gabung ini?')) return;
   try {
-    await api('/api/cancel-join', 'POST', {
-      id: joinId,
-      device_token: getDeviceToken()
-    });
+    await api('/api/cancel-join', 'POST', { id: joinId, device_token: getDeviceToken() });
     toast('Pengajuan gabung dibatalkan.');
     await loadState();
-  } catch (e) {
-    toast(e.message, 'err');
-  }
+  } catch (e) { toast(e.message, 'err'); }
+}
+
+// ===== RINGKASAN STOK RIIL (1.500 pcs) =====
+function renderStockStrip() {
+  const el = $('kStockStrip');
+  if (!el) return;
+  const totalItems = state.items.reduce((s, i) => s + qtyOf(i), 0);
+  const santriQty = (state.pickup_summary.santri_putra?.total_qty || 0) + (state.pickup_summary.santri_putri?.total_qty || 0);
+  const smpQty = state.pickup_summary.smp?.total_qty || 0;
+  const poWebQty = state.sisa_info ? Number(state.sisa_info.po_total || 0) : (state.pickup_summary.po?.total_qty || 0);
+  const sisaFree = state.sisa_info ? Number(state.sisa_info.remaining || 0) : 0;
+  const over = totalItems > 1500;
+  const low = state.sisa_info && sisaFree <= 20;
+  el.className = 'stock-strip' + ((over || low) ? ' warn' : '');
+  el.innerHTML = `Stok tercatat: <b>${totalItems} / 1.500 pcs</b> • Santri: <b>${santriQty}</b> • SMP: <b>${smpQty}</b> • Order Web: <b>${poWebQty}</b> • Sisa bebas PO: <b>${sisaFree} pcs</b>${over ? ' <b>(MELEBIHI 1.500!)</b>' : (low ? ' <b>(Hampir habis!)</b>' : '')}`;
+}
+
+function copyPlotToWa(plotId) {
+  const p = state.plottings.find(x => x.id === plotId);
+  if (!p) return;
+  const its = state.items.filter(i => i.plotting_id === plotId);
+  const team = getAllRecordedTeamText(p);
+  const lines = [
+    `*Plotingan: ${p.nama_rute}*`,
+    `Tim: ${team} (${p.kendaraan || '-'})`,
+    `Status: ${p.status}`,
+    ''
+  ];
+  its.forEach((it, idx) => {
+    const st = it.status === 'terkirim' ? '[TERKIRIM]' : (it.status === 'tunda' ? '[TUNDA]' : '[BELUM]');
+    lines.push(`${idx + 1}. ${it.nama} (${qtyOf(it)} pcs) ${st}`);
+    if (it.area) lines.push(`   Area: ${it.area}`);
+    if (it.no_wa) lines.push(`   WA: ${it.no_wa}`);
+    if (it.catatan) lines.push(`   Cat: ${it.catatan}`);
+  });
+  copyText(lines.join('\n'), `Daftar plotingan "${p.nama_rute}" disalin untuk WA!`);
 }
 
 // ===== KOORDINATOR =====
@@ -1116,17 +1341,16 @@ function renderKoorLive() {
   $('badgeLiveCount').textContent = activePlots.length ? `(${activePlots.length})` : '';
 
   const filterMode = $('kLiveFilter').value || 'all';
+  const q = norm($('kLiveSearch').value);
   const peopleSet = new Set();
-  let sumSisa = 0;
-  let sumDone = 0;
+  let sumSisa = 0, sumDone = 0;
 
   for (const p of activePlots) {
     [p.petugas, p.petugas_2, p.petugas_3].filter(Boolean).forEach(n => peopleSet.add(norm(n)));
     (p.helpers || []).forEach(h => {
-      String(h.actor_names || '').split(',').map(norm).filter(Boolean).forEach(n => peopleSet.add(n));
+      splitCourierNames(h.actor_names).forEach(n => peopleSet.add(norm(n)));
     });
-    const its = state.items.filter(i => i.plotting_id === p.id);
-    for (const it of its) {
+    for (const it of state.items.filter(i => i.plotting_id === p.id)) {
       if (it.status === 'terkirim') sumDone += qtyOf(it);
       else sumSisa += qtyOf(it);
     }
@@ -1155,11 +1379,17 @@ function renderKoorLive() {
 
     const visibleIts = [...allIts]
       .filter(it => {
-        if (filterMode === 'pending') return it.status !== 'terkirim';
-        if (filterMode === 'done') return it.status === 'terkirim';
+        if (filterMode === 'pending' && it.status === 'terkirim') return false;
+        if (filterMode === 'done' && it.status !== 'terkirim') return false;
+        if (q) {
+          const hay = norm(`${p.nama_rute} ${team} ${helpersTxt} ${it.nama} ${it.area} ${it.catatan} ${it.petugas_nama}`);
+          if (!hay.includes(q)) return false;
+        }
         return true;
       })
       .sort((a, b) => (stRank[a.status] ?? 9) - (stRank[b.status] ?? 9) || (a.urutan - b.urutan) || (a.id - b.id));
+
+    if (q && !visibleIts.length && !norm(`${p.nama_rute} ${team} ${helpersTxt}`).includes(q)) return '';
 
     const joinHtml = pendingJoins.map(j => `
       <div class="live-item-row" style="background:#eff6ff;border-color:#93c5fd;">
@@ -1223,15 +1453,17 @@ function renderKoorLive() {
         </div>
         <div class="row-actions">
           <button class="btn btn-primary btn-sm" type="button" data-lveditteam="${p.id}">Atur Tim</button>
+          <button class="btn btn-ghost btn-sm" type="button" data-lvcopy="${p.id}">Salin WA</button>
           <button class="btn btn-warn btn-sm" type="button" data-lvrelease="${p.id}">Lepas Paksa</button>
         </div>
         ${joinHtml ? `<div style="display:grid;gap:6px;">${joinHtml}</div>` : ''}
         <div style="display:grid;gap:6px;margin-top:4px;">${itemsHtml}</div>
       </div>
     `;
-  }).join('');
+  }).filter(Boolean).join('') || `<div class="plot-item"><div class="muted">Tidak ada rute aktif yang cocok dengan pencarian.</div></div>`;
 
   box.querySelectorAll('[data-lveditteam]').forEach(b => b.onclick = () => openEditTeam(Number(b.dataset.lveditteam)));
+  box.querySelectorAll('[data-lvcopy]').forEach(b => b.onclick = () => copyPlotToWa(Number(b.dataset.lvcopy)));
   box.querySelectorAll('[data-lvrelease]').forEach(b => b.onclick = () => forceRelease(Number(b.dataset.lvrelease)));
   box.querySelectorAll('[data-lvjoinacc]').forEach(b => b.onclick = () => decideJoinAdmin(Number(b.dataset.lvjoinacc), 'approve'));
   box.querySelectorAll('[data-lvjoinrej]').forEach(b => b.onclick = () => decideJoinAdmin(Number(b.dataset.lvjoinrej), 'reject'));
@@ -1240,8 +1472,90 @@ function renderKoorLive() {
   box.querySelectorAll('[data-lvedit]').forEach(b => b.onclick = () => openEdit(Number(b.dataset.lvedit)));
 }
 
+function renderAntarLogs() {
+  const fDate = $('kaDateFilter').value || 'all';
+  const q = norm($('kaSearch').value);
+  const rows = state.items
+    .filter(i => (i.status === 'terkirim' || i.status === 'tunda') && !isLoketProtected(i.petugas_nama))
+    .filter(i => matchDateFilter(i.waktu_update, fDate))
+    .filter(i => {
+      if (!q) return true;
+      const pName = state.plottings.find(p => p.id === i.plotting_id)?.nama_rute || '';
+      return norm(`${i.petugas_nama} ${i.nama} ${i.area} ${i.catatan} ${pName}`).includes(q);
+    })
+    .sort((a, b) => String(b.waktu_update || '').localeCompare(String(a.waktu_update || '')));
+
+  if (!rows.length) {
+    $('kaTableBody').innerHTML = `<tr><td colspan="4" class="muted">Belum ada riwayat pengantaran kurir pada filter ini.</td></tr>`;
+    return;
+  }
+  $('kaTableBody').innerHTML = rows.map(i => {
+    const pName = state.plottings.find(p => p.id === i.plotting_id)?.nama_rute || '-';
+    const badge = i.status === 'terkirim'
+      ? `<span class="badge b-selesai">Terkirim</span>`
+      : `<span class="badge b-tunda">Tunda</span>`;
+    return `
+      <tr>
+        <td class="muted">${esc(i.waktu_update || '-')}</td>
+        <td><b>${esc(i.petugas_nama || '-')}</b><div class="muted">${esc(i.kendaraan_nama || '')}</div></td>
+        <td><b>${esc(i.nama)}</b><div class="muted">Rute: ${esc(pName)}${i.area ? ' • ' + esc(i.area) : ''}</div>${i.catatan ? `<div class="muted">${esc(i.catatan)}</div>` : ''}</td>
+        <td><b>${qtyOf(i)} pcs</b><br/>${badge}</td>
+      </tr>
+    `;
+  }).join('');
+}
+
+function buildDailyReportText() {
+  const fDate = $('lapDateFilter').value || 'today';
+  const label = fDate === 'today' ? `Hari Ini (${getWibDateStr(0)})` : (fDate === 'yesterday' ? `Kemarin (${getWibDateStr(-1)})` : 'Semua Hari');
+
+  const kurirItems = state.items.filter(i => i.status === 'terkirim' && !isLoketProtected(i.petugas_nama) && matchDateFilter(i.waktu_update, fDate));
+  const kurirTunda = state.items.filter(i => i.status === 'tunda' && !isLoketProtected(i.petugas_nama) && matchDateFilter(i.waktu_update, fDate));
+  const loketItems = state.items.filter(i => i.status === 'terkirim' && isLoketProtected(i.petugas_nama) && matchDateFilter(i.waktu_update, fDate));
+  const belumItems = state.items.filter(i => i.status !== 'terkirim');
+
+  const kurirPcs = kurirItems.reduce((s, i) => s + qtyOf(i), 0);
+  const loketPcs = loketItems.reduce((s, i) => s + qtyOf(i), 0);
+  const belumPcs = belumItems.reduce((s, i) => s + qtyOf(i), 0);
+
+  let trTotal = 0, trCair = 0, trBelum = 0;
+  for (const p of state.plottings) {
+    const tr = computePlotTransport(p);
+    trTotal += tr.amount;
+    if (tr.isPaid) trCair += tr.amount;
+    else trBelum += tr.amount;
+  }
+
+  const lines = [
+    `*Laporan Distribusi Kalender 2027*`,
+    `Periode: ${label}`,
+    '',
+    `• Diantar Kurir: ${kurirItems.length} titik (${kurirPcs} pcs)`,
+    `• Tunda di Lapangan: ${kurirTunda.length} titik`,
+    `• Diambil di Loket / Sendiri: ${loketItems.length} baris (${loketPcs} pcs)`,
+    `• Sisa Belum Terkirim (semua): ${belumItems.length} titik (${belumPcs} pcs)`,
+    '',
+    `*Data Order Web / Ekspedisi*`,
+    `• Total Order Web: ${state.pickup_summary.po?.total_qty || 0} pcs (${state.pickup_summary.po?.total_rows || 0} data)`,
+    `• Sudah Diambil/Kirim: ${state.pickup_summary.po?.diambil_qty || 0} pcs`,
+    '',
+    `*Rekap Uang Transport (Keseluruhan)*`,
+    `• Total Cair Seharusnya: ${rpFmt(trTotal)}`,
+    `• Sudah Cair: ${rpFmt(trCair)}`,
+    `• Belum Cair: ${rpFmt(trBelum)}`
+  ];
+  return lines.join('\n');
+}
+
+function renderLaporan() {
+  $('lapPreview').textContent = buildDailyReportText();
+}
+
 function renderKoor() {
+  renderStockStrip();
   renderKoorLive();
+  renderAntarLogs();
+  renderLaporan();
 
   const pendingReqs = state.item_requests.filter(r => r.status === 'pending');
   const pendingJoins = (state.join_requests || []).filter(j => j.status === 'pending');
@@ -1287,9 +1601,7 @@ function renderKoor() {
   const poolAvailInfo = getAvailableSisa(pool);
   const reqBox = $('reqList');
   if (!pendingReqs.length) {
-    reqBox.innerHTML = pendingJoins.length
-      ? ''
-      : `<div class="muted">Tidak ada pengajuan tujuan baru maupun permintaan gabung yang menunggu ACC.</div>`;
+    reqBox.innerHTML = pendingJoins.length ? '' : `<div class="muted">Tidak ada pengajuan tujuan baru maupun permintaan gabung yang menunggu ACC.</div>`;
   } else {
     reqBox.innerHTML = pendingReqs.map(r => {
       const pName = state.plottings.find(p => p.id === r.plotting_id)?.nama_rute || '-';
@@ -1308,10 +1620,7 @@ function renderKoor() {
         <div class="plot-item">
           <div class="plot-head">
             <div>
-              <div class="plot-name">
-                ${esc(r.nama)}
-                ${isTransfer ? `<span class="badge b-pindah">Pindah Rute</span>` : `<span class="badge b-tersedia">Alamat Baru</span>`}
-              </div>
+              <div class="plot-name">${esc(r.nama)} ${isTransfer ? `<span class="badge b-pindah">Pindah Rute</span>` : `<span class="badge b-tersedia">Alamat Baru</span>`}</div>
               ${isTransfer
                 ? `<div class="plot-meta">Dari <b>${esc(srcPlotName)}</b> → pindah ke <b>${esc(pName)}</b> • ${qty} kalender</div>`
                 : `<div class="plot-meta">Plotingan: <b>${esc(pName)}</b> • ${esc(r.area || '-')} • ${qty} kalender</div>`
@@ -1322,12 +1631,7 @@ function renderKoor() {
             </div>
             <span class="badge b-pending">Menunggu ACC</span>
           </div>
-          ${!isTransfer ? `
-            <label class="check-row ${canDeduct ? '' : 'empty'}" style="margin-top:4px;">
-              <input type="checkbox" data-acc-sisa="${r.id}" ${canDeduct ? 'checked' : 'disabled'} />
-              <span>${sisaLabel}</span>
-            </label>
-          ` : ''}
+          ${!isTransfer ? `<label class="check-row ${canDeduct ? '' : 'empty'}" style="margin-top:4px;"><input type="checkbox" data-acc-sisa="${r.id}" ${canDeduct ? 'checked' : 'disabled'} /><span>${sisaLabel}</span></label>` : ''}
           <div class="row-actions">
             <button class="btn btn-ok btn-sm" type="button" data-acc="${r.id}">${isTransfer ? 'ACC & Pindahkan' : 'ACC & Masuk Rute'}</button>
             <button class="btn btn-danger btn-sm" type="button" data-rej="${r.id}">Tolak</button>
@@ -1354,9 +1658,7 @@ function renderKoor() {
     const pStr = String(i.petugas_nama || '');
     const isLoketRow = pStr === 'Loket Pengambilan';
     const isLoketParent = isLoketManagedParent(i);
-    const pickedNote = isLoketRow
-      ? ' (Diambil di Loket)'
-      : (pStr.includes('Diambil Sendiri') ? ' (Diambil Sendiri)' : '');
+    const pickedNote = isLoketRow ? ' (Diambil di Loket)' : (pStr.includes('Diambil Sendiri') ? ' (Diambil Sendiri)' : '');
     const dariSisaBadge = Number(i.dari_sisa) === 1 ? ` <span class="badge b-sisa">Dari Sisa</span>` : '';
     const loketProgBadge = Number(i.loket_total || 0) > 0
       ? ` <span class="badge b-pindah">Loket: ${Number(i.loket_diambil || 0)}/${Number(i.loket_total || 0)} pcs</span>`
@@ -1417,6 +1719,7 @@ function renderKoor() {
         <td class="muted">${esc(p.waktu_ambil || '-')}<br/>→ ${esc(p.waktu_selesai || '-')}</td>
         <td>
           <div class="row-actions">
+            <button class="btn btn-ghost btn-sm" data-copyplot="${p.id}" type="button">Salin WA</button>
             <button class="btn btn-ghost btn-sm" data-editplot="${p.id}" type="button">Edit</button>
             ${p.status === 'dalam_pengiriman' ? `<button class="btn btn-primary btn-sm" data-editteam="${p.id}" type="button">Atur Tim</button>` : ''}
             ${p.status === 'dalam_pengiriman' ? `<button class="btn btn-warn btn-sm" data-release="${p.id}" type="button">Lepas Paksa</button>` : ''}
@@ -1426,6 +1729,7 @@ function renderKoor() {
       </tr>
     `;
   }).join('');
+  $('kPlotsBody').querySelectorAll('[data-copyplot]').forEach(b => b.onclick = () => copyPlotToWa(Number(b.dataset.copyplot)));
   $('kPlotsBody').querySelectorAll('[data-editplot]').forEach(b => b.onclick = () => openEditPlot(Number(b.dataset.editplot)));
   $('kPlotsBody').querySelectorAll('[data-editteam]').forEach(b => b.onclick = () => openEditTeam(Number(b.dataset.editteam)));
   $('kPlotsBody').querySelectorAll('[data-release]').forEach(b => b.onclick = () => forceRelease(Number(b.dataset.release)));
@@ -1446,22 +1750,108 @@ function renderKoor() {
   $('kCouriersBody').querySelectorAll('[data-multi]').forEach(b => b.onclick = () => toggleMulti(Number(b.dataset.multi), Number(b.dataset.val)));
   $('kCouriersBody').querySelectorAll('[data-delc]').forEach(b => b.onclick = () => deleteCourier(Number(b.dataset.delc)));
 
-  $('tMotor').value = state.settings.tarif_motor || 0;
-  $('tMobil').value = state.settings.tarif_mobil || 0;
-  $('tIkut').value = state.settings.tarif_ikut || 0;
-  $('kRecapBody').innerHTML = state.plottings.map(p => {
-    const team = [p.petugas, p.petugas_2, p.petugas_3].filter(Boolean).join(', ') || '-';
-    const helpersTxt = formatHelpersText(p);
+  // Tarif & Rekap
+  $('tMotorDekat').value = state.settings.tarif_motor_dekat ?? 15000;
+  $('tMotorSedang').value = state.settings.tarif_motor_sedang ?? state.settings.tarif_motor ?? 20000;
+  $('tMotorJauh').value = state.settings.tarif_motor_jauh ?? 35000;
+  $('tMobil').value = state.settings.tarif_mobil ?? 50000;
+  $('tIkut').value = state.settings.tarif_ikut ?? 0;
+
+  let totalTransport = 0, totalCair = 0, totalBelumCair = 0;
+  const recapRowsHtml = state.plottings.map(p => {
+    const teamAll = getAllRecordedTeamText(p);
+    const tr = computePlotTransport(p);
+    totalTransport += tr.amount;
+    if (tr.isPaid) totalCair += tr.amount;
+    else totalBelumCair += tr.amount;
+
+    const customNote = (tr.cfg.custom !== undefined && tr.cfg.custom !== null && String(tr.cfg.custom).trim() !== '')
+      ? `<div class="muted">Khusus</div>` : '';
+    const eligNote = tr.isVoid
+      ? `<div class="muted" style="color:var(--bad);">Hangus/batal</div>`
+      : (tr.courierTitik < 1 ? `<div class="muted">0 titik kurir</div>` : `<div class="muted">${tr.courierTitik} titik (${tr.courierPcs} pcs)</div>`);
     return `
       <tr>
         <td><b>${esc(p.nama_rute)}</b></td>
-        <td>${esc(team)}${helpersTxt ? `<div class="muted">Bantuan: ${esc(helpersTxt)}</div>` : ''}</td>
-        <td>${esc(p.kendaraan || '-')}</td>
-        <td>Rp ${Number(p.tarif_snapshot || 0).toLocaleString('id-ID')}</td>
-        <td>${statusBadge(p.status)}</td>
+        <td>${esc(teamAll)}</td>
+        <td>
+          <select class="zone-sel" data-zona="${p.id}">
+            <option value="dekat" ${tr.zona === 'dekat' ? 'selected' : ''}>Dekat</option>
+            <option value="sedang" ${tr.zona === 'sedang' ? 'selected' : ''}>Sedang</option>
+            <option value="jauh" ${tr.zona === 'jauh' ? 'selected' : ''}>Jauh</option>
+          </select>
+          <div class="muted" style="margin-top:3px;">${esc(p.kendaraan || '-')}</div>
+        </td>
+        <td><b>${rpFmt(tr.amount)}</b>${customNote}${eligNote}</td>
+        <td>
+          ${statusBadge(p.status)}
+          <div class="row-actions" style="margin-top:5px;">
+            <button class="btn ${tr.isPaid ? 'btn-ok' : 'btn-ghost'} btn-sm" type="button" data-tpaid="${p.id}" data-val="${tr.isPaid ? 0 : 1}">${tr.isPaid ? 'Sudah Cair' : 'Tandai Cair'}</button>
+            <button class="btn btn-ghost btn-sm" type="button" data-tcustom="${p.id}">Rp Khusus</button>
+            <button class="btn ${tr.isVoid ? 'btn-warn' : 'btn-danger'} btn-sm" type="button" data-tvoid="${p.id}" data-val="${tr.isVoid ? 0 : 1}">${tr.isVoid ? 'Aktifkan' : 'Hangus'}</button>
+          </div>
+        </td>
       </tr>
     `;
   }).join('');
+
+  $('kRecapBody').innerHTML = recapRowsHtml + `
+    <tr class="total-row">
+      <td colspan="3">TOTAL UANG TRANSPORT</td>
+      <td>${rpFmt(totalTransport)}</td>
+      <td class="muted">Sudah cair: <b>${rpFmt(totalCair)}</b><br/>Belum cair: <b>${rpFmt(totalBelumCair)}</b></td>
+    </tr>
+  `;
+
+  $('kRecapBody').querySelectorAll('[data-zona]').forEach(sel => {
+    sel.onchange = () => updatePlotTarif(Number(sel.dataset.zona), { zona: sel.value });
+  });
+  $('kRecapBody').querySelectorAll('[data-tpaid]').forEach(b => {
+    b.onclick = () => updatePlotTarif(Number(b.dataset.tpaid), { paid: Number(b.dataset.val) === 1 });
+  });
+  $('kRecapBody').querySelectorAll('[data-tcustom]').forEach(b => {
+    b.onclick = () => {
+      const pid = Number(b.dataset.tcustom);
+      const cur = (state.plot_tarif_map || {})[String(pid)]?.custom;
+      const val = prompt('Masukkan nominal Rp khusus untuk plotingan ini (kosongkan untuk kembali ke tarif zona):', cur ?? '');
+      if (val === null) return;
+      updatePlotTarif(pid, { custom: val.trim() });
+    };
+  });
+  $('kRecapBody').querySelectorAll('[data-tvoid]').forEach(b => {
+    b.onclick = () => {
+      const pid = Number(b.dataset.tvoid);
+      const toVoid = Number(b.dataset.val) === 1;
+      if (toVoid) {
+        const note = prompt('Alasan batal / hangus transport (opsional):', 'Batal jalan / dipindah');
+        if (note === null) return;
+        updatePlotTarif(pid, { void: true, void_note: note });
+      } else {
+        updatePlotTarif(pid, { void: false, void_note: '' });
+      }
+    };
+  });
+
+  // Peringkat Pengantar
+  const ranking = computeRanking();
+  $('kRankBody').innerHTML = ranking.length
+    ? ranking.map((r, i) => `
+      <tr>
+        <td><b>${i + 1}</b></td>
+        <td><b>${esc(r.nama)}</b></td>
+        <td>${r.titik}</td>
+        <td><b>${r.pcs} pcs</b></td>
+      </tr>
+    `).join('')
+    : `<tr><td colspan="4" class="muted">Belum ada pengantaran kurir berstatus Terkirim.</td></tr>`;
+}
+
+async function updatePlotTarif(plottingId, payload) {
+  try {
+    await api('/api/admin/set-plot-tarif', 'POST', { plotting_id: plottingId, ...payload }, true);
+    toast('Pengaturan transport plotingan diperbarui.');
+    await loadState();
+  } catch (e) { toast(e.message, 'err'); }
 }
 
 async function decideJoinAdmin(id, decision) {
@@ -1470,9 +1860,7 @@ async function decideJoinAdmin(id, decision) {
     await api('/api/admin/decide-join', 'POST', { id, action: decision }, true);
     toast(decision === 'approve' ? 'Permintaan gabung di-ACC.' : 'Permintaan gabung ditolak.');
     await loadState();
-  } catch (e) {
-    toast(e.message, 'err');
-  }
+  } catch (e) { toast(e.message, 'err'); }
 }
 
 function openEditTeam(plotId) {
@@ -1490,24 +1878,16 @@ function openEditTeam(plotId) {
   $('etKendaraan').value = norm(p.kendaraan).includes('mobil') ? 'Mobil' : 'Motor';
 
   const hs = p.helpers || [];
-  const wrap = $('etHelpersWrap');
   const list = $('etHelpersList');
-  if (!hs.length) {
-    wrap.classList.remove('hidden');
-    list.innerHTML = `<div class="muted">Belum ada anggota gabung di rute ini.</div>`;
-  } else {
-    wrap.classList.remove('hidden');
-    list.innerHTML = hs.map(h => `
+  list.innerHTML = hs.length
+    ? hs.map(h => `
       <div class="plot-item" style="flex-direction:row;align-items:center;justify-content:space-between;padding:8px 10px;">
-        <div>
-          <div style="font-weight:700;font-size:13px;">${esc(h.actor_names || '-')}</div>
-          <div class="muted">${esc(h.kendaraan || '-')}</div>
-        </div>
+        <div><div style="font-weight:700;font-size:13px;">${esc(h.actor_names || '-')}</div><div class="muted">${esc(h.kendaraan || '-')}</div></div>
         <button class="btn btn-danger btn-sm" type="button" data-rmhelper="${h.id}">Keluarkan</button>
       </div>
-    `).join('');
-    list.querySelectorAll('[data-rmhelper]').forEach(b => b.onclick = () => removeJoinAdmin(Number(b.dataset.rmhelper), plotId));
-  }
+    `).join('')
+    : `<div class="muted">Belum ada anggota gabung di rute ini.</div>`;
+  list.querySelectorAll('[data-rmhelper]').forEach(b => b.onclick = () => removeJoinAdmin(Number(b.dataset.rmhelper), plotId));
   $('editTeamModal').classList.remove('hidden');
 }
 
@@ -1518,9 +1898,7 @@ async function removeJoinAdmin(joinId, plotId) {
     toast('Anggota gabung dikeluarkan.');
     await loadState();
     openEditTeam(plotId);
-  } catch (e) {
-    toast(e.message, 'err');
-  }
+  } catch (e) { toast(e.message, 'err'); }
 }
 
 function findDuplicate(name, plotId) {
@@ -1535,12 +1913,8 @@ function findDuplicate(name, plotId) {
 function updateDupWarn() {
   const d = findDuplicate($('kAddNama').value, $('kAddPlot').value);
   const el = $('kDupWarn');
-  if (d) {
-    el.textContent = `Peringatan duplikat: "${d.nama}" sudah ada di ${d.plotName}. Pastikan tidak dobel.`;
-    el.classList.remove('hidden');
-  } else {
-    el.classList.add('hidden');
-  }
+  if (d) { el.textContent = `Peringatan duplikat: "${d.nama}" sudah ada di ${d.plotName}. Pastikan tidak dobel.`; el.classList.remove('hidden'); }
+  else el.classList.add('hidden');
 }
 
 function openEditPlot(id) {
@@ -1557,17 +1931,12 @@ function openPickedModal(id) {
   const i = state.items.find(x => x.id === id);
   if (!i) return;
   const maxQty = qtyOf(i);
-  if (maxQty < 1) {
-    toast('Jumlah tujuan ini 0 pcs.', 'err');
-    return;
-  }
+  if (maxQty < 1) { toast('Jumlah tujuan ini 0 pcs.', 'err'); return; }
   $('pkId').value = i.id;
   $('pkInfo').innerHTML = `Tujuan: <b>${esc(i.nama)}</b> (tersedia <b>${maxQty} kalender</b>)`;
   $('pkQty').max = String(maxQty);
   $('pkQty').value = String(maxQty);
-  $('pkHint').textContent = maxQty > 1
-    ? `Isi kurang dari ${maxQty} jika hanya diambil sebagian (otomatis dipisah jadi sisa Belum + catatan Terkirim).`
-    : 'Akan ditandai Terkirim (Diambil Sendiri) dan sinkron ke rute pengantar.';
+  $('pkHint').textContent = maxQty > 1 ? `Isi kurang dari ${maxQty} jika hanya diambil sebagian.` : 'Akan ditandai Terkirim (Diambil Sendiri) dan sinkron ke rute pengantar.';
   $('pkNote').value = 'Diambil sendiri';
   $('pickedModal').classList.remove('hidden');
 }
@@ -1577,19 +1946,13 @@ async function approveReq(id, force = false) {
   const potongSisa = chk ? chk.checked : false;
   try {
     const res = await api('/api/admin/approve-request', 'POST', { id, potong_sisa: potongSisa, force }, true);
-    if (res.transferred) {
-      toast('Pengajuan di-ACC: tujuan berhasil dipindahkan dari plotingan asal (total tetap 1.500).');
-    } else if (res.deducted) {
-      toast(`Pengajuan di-ACC • Sisa ${res.pool_name}: ${res.sisa_before} → ${res.sisa_after} kalender.`);
-    } else {
-      toast('Pengajuan di-ACC dan langsung masuk ke rute pengantar.');
-    }
+    if (res.transferred) toast('Pengajuan di-ACC: tujuan berhasil dipindahkan dari plotingan asal.');
+    else if (res.deducted) toast(`Pengajuan di-ACC • Sisa ${res.pool_name}: ${res.sisa_before} → ${res.sisa_after} kalender.`);
+    else toast('Pengajuan di-ACC dan langsung masuk ke rute pengantar.');
     await loadState();
   } catch (e) {
     if (!force && e.status === 409 && e.data?.duplicate) {
-      if (confirm(`${e.message}\n\nTetap ACC & tambahkan tujuan ini?`)) {
-        await approveReq(id, true);
-      }
+      if (confirm(`${e.message}\n\nTetap ACC & tambahkan tujuan ini?`)) await approveReq(id, true);
       return;
     }
     toast(e.message, 'err');
@@ -1607,14 +1970,10 @@ async function rejectReq(id) {
 }
 
 async function unlockItem(id) {
-  if (!confirm('Buka kunci tujuan ini dan kembalikan ke status Belum? (Jika ini pecahan hasil split kurir, akan otomatis digabung balik ke baris induk.)')) return;
+  if (!confirm('Buka kunci tujuan ini dan kembalikan ke status Belum?')) return;
   try {
     const res = await api('/api/admin/unlock-item', 'POST', { id }, true);
-    if (res.merged) {
-      toast(`Kunci dibuka dan ${res.restored_qty} pcs digabung kembali ke baris induk.`);
-    } else {
-      toast('Kunci tujuan berhasil dibuka.');
-    }
+    toast(res.merged ? `Kunci dibuka dan ${res.restored_qty} pcs digabung kembali ke baris induk.` : 'Kunci tujuan berhasil dibuka.');
     await loadState();
   } catch (e) { toast(e.message, 'err'); }
 }
@@ -1636,21 +1995,13 @@ async function deleteItem(id) {
   const item = state.items.find(x => x.id === id);
   if (!item) return;
   if (!confirm(`Hapus tujuan "${item.nama}" (${qtyOf(item)} pcs) secara permanen?`)) return;
-
   let kembalikanSisa = false;
   if (Number(item.dari_sisa) === 1) {
-    kembalikanSisa = confirm(
-      `Tujuan ini sebelumnya diambil dari Sisa Pre-Order.\n\nKlik OK untuk mengembalikan ${qtyOf(item)} kalender ke Sisa Pre-Order.\nKlik Batal untuk hapus tanpa mengembalikan.`
-    );
+    kembalikanSisa = confirm(`Tujuan ini sebelumnya diambil dari Sisa Pre-Order.\n\nKlik OK untuk mengembalikan ${qtyOf(item)} kalender ke Sisa Pre-Order.`);
   }
-
   try {
     const res = await api('/api/admin/delete-item', 'POST', { id, kembalikan_sisa: kembalikanSisa }, true);
-    if (res.restored) {
-      toast(`Tujuan dihapus • ${res.restored_qty} pcs dikembalikan ke ${res.pool_name || 'Pre-Order'} (kini: ${res.sisa_after}).`);
-    } else {
-      toast('Tujuan dihapus.');
-    }
+    toast(res.restored ? `Tujuan dihapus • ${res.restored_qty} pcs dikembalikan ke ${res.pool_name || 'Pre-Order'}.` : 'Tujuan dihapus.');
     await loadState();
   } catch (e) { toast(e.message, 'err'); }
 }
@@ -1700,40 +2051,40 @@ function downloadCsv(filename, rows) {
 }
 
 function exportRecapCsv() {
-  const rows = [['Plotingan', 'Tim Utama', 'Tim Bantuan', 'Kendaraan', 'Tarif', 'Status', 'Jam Ambil', 'Jam Selesai']];
+  const rows = [['Plotingan', 'Pengantar (Semua Tercatat)', 'Kendaraan', 'Zona', 'Titik Kurir', 'Pcs Kurir', 'Transport Cair', 'Status Cair', 'Status Rute', 'Jam Ambil', 'Jam Selesai']];
+  let sumAll = 0;
   for (const p of state.plottings) {
+    const tr = computePlotTransport(p);
+    sumAll += tr.amount;
     rows.push([
       p.nama_rute,
-      [p.petugas, p.petugas_2, p.petugas_3].filter(Boolean).join(' / '),
-      formatHelpersText(p),
+      getAllRecordedTeamText(p),
       p.kendaraan || '',
-      p.tarif_snapshot || 0,
+      tr.zona,
+      tr.courierTitik,
+      tr.courierPcs,
+      tr.amount,
+      tr.isPaid ? 'Sudah Cair' : (tr.isVoid ? 'Hangus' : 'Belum Cair'),
       p.status,
       p.waktu_ambil || '',
       p.waktu_selesai || ''
     ]);
   }
-  downloadCsv('rekap-plotingan-kalender.csv', rows);
+  rows.push(['TOTAL UANG TRANSPORT', '', '', '', '', '', sumAll, '', '', '', '']);
+  downloadCsv('rekap-plotingan-transport.csv', rows);
+}
+
+function exportRankCsv() {
+  const rows = [['Peringkat', 'Nama Pengantar', 'Titik Terkirim', 'Total pcs']];
+  computeRanking().forEach((r, i) => rows.push([i + 1, r.nama, r.titik, r.pcs]));
+  downloadCsv('peringkat-pengantar-kalender.csv', rows);
 }
 
 function exportItemsCsv() {
   const rows = [['Plotingan', 'Jenis', 'Nama Tujuan', 'Area', 'No WA', 'Jumlah', 'Status', 'Dari Sisa', 'Catatan', 'Oleh', 'Kendaraan', 'Waktu Update']];
   for (const i of state.items) {
     const pName = state.plottings.find(p => p.id === i.plotting_id)?.nama_rute || '';
-    rows.push([
-      pName,
-      i.jenis || '',
-      i.nama || '',
-      i.area || '',
-      i.no_wa || '',
-      qtyOf(i),
-      i.status || '',
-      Number(i.dari_sisa) === 1 ? 'Ya' : 'Tidak',
-      i.catatan || '',
-      i.petugas_nama || '',
-      i.kendaraan_nama || '',
-      i.waktu_update || ''
-    ]);
+    rows.push([pName, i.jenis || '', i.nama || '', i.area || '', i.no_wa || '', qtyOf(i), i.status || '', Number(i.dari_sisa) === 1 ? 'Ya' : 'Tidak', i.catatan || '', i.petugas_nama || '', i.kendaraan_nama || '', i.waktu_update || '']);
   }
   downloadCsv('rincian-tujuan-kalender.csv', rows);
 }
@@ -1743,25 +2094,22 @@ $('btnViewDash').onclick = () => {
   saveSession({ mode: 'viewer', actors: [], kendaraan: '' });
   window.location.href = '/app.html?tab=dashboard';
 };
-
 $('btnToggleKoor').onclick = () => showKoorView($('secKoor').classList.contains('hidden'));
 $('btnBackMasuk').onclick = () => showKoorView(false);
 $('btnRefreshMasuk').onclick = loadState;
 $('btnKLiveRefresh').onclick = loadState;
 $('kLiveFilter').onchange = renderKoorLive;
+$('kLiveSearch').oninput = renderKoorLive;
 $('btnKoorRefresh').onclick = async () => {
   await loadState();
   if (adminPin) {
     Object.keys(santriCache).forEach(k => delete santriCache[k]);
     Object.keys(santriSisaInfoCache).forEach(k => delete santriSisaInfoCache[k]);
     if (activeKTab === 'santri') await loadSantri(santriCat, true);
-    if (activeKTab === 'logs') await loadKoorLogs();
+    if (activeKTab === 'logs' && activeLTab === 'loket') await loadKoorLogs();
   }
 };
-
-['selP1', 'selP2', 'selP3'].forEach(id => {
-  $(id).onchange = () => loadState();
-});
+['selP1', 'selP2', 'selP3'].forEach(id => { $(id).onchange = () => loadState(); });
 
 $('btnPinOk').onclick = async () => {
   const pin = $('inpPin').value.trim();
@@ -1773,10 +2121,7 @@ $('btnPinOk').onclick = async () => {
     $('koorLogin').classList.add('hidden');
     $('koorPanel').classList.remove('hidden');
     await loadState();
-  } catch (e) {
-    adminPin = '';
-    toast(e.message, 'err');
-  }
+  } catch (e) { adminPin = ''; toast(e.message, 'err'); }
 };
 
 $('btnKoorLogout').onclick = () => {
@@ -1797,9 +2142,43 @@ document.querySelectorAll('[data-ktab]').forEach(btn => {
     });
     if (activeKTab === 'live' && adminPin) renderKoorLive();
     if (activeKTab === 'santri' && adminPin) loadSantri(santriCat, true);
-    if (activeKTab === 'logs' && adminPin) loadKoorLogs();
+    if (activeKTab === 'logs' && adminPin) {
+      if (activeLTab === 'loket') loadKoorLogs();
+      else if (activeLTab === 'antar') renderAntarLogs();
+      else renderLaporan();
+    }
   };
 });
+
+document.querySelectorAll('[data-ltab]').forEach(btn => {
+  btn.onclick = () => {
+    activeLTab = btn.dataset.ltab;
+    document.querySelectorAll('[data-ltab]').forEach(b => b.classList.toggle('active', b === btn));
+    ['loket', 'antar', 'laporan'].forEach(k => {
+      $('ltab-' + k).classList.toggle('hidden', k !== activeLTab);
+    });
+    if (activeLTab === 'loket') loadKoorLogs();
+    else if (activeLTab === 'antar') renderAntarLogs();
+    else renderLaporan();
+  };
+});
+
+$('kaDateFilter').onchange = renderAntarLogs;
+$('kaSearch').oninput = renderAntarLogs;
+$('btnKAntarExport').onclick = () => {
+  const rows = [['Waktu WIB', 'Pengantar', 'Kendaraan', 'Rute', 'Tujuan', 'Area', 'Jumlah', 'Status', 'Catatan']];
+  state.items
+    .filter(i => (i.status === 'terkirim' || i.status === 'tunda') && !isLoketProtected(i.petugas_nama))
+    .filter(i => matchDateFilter(i.waktu_update, $('kaDateFilter').value || 'all'))
+    .forEach(i => {
+      const pName = state.plottings.find(p => p.id === i.plotting_id)?.nama_rute || '';
+      rows.push([i.waktu_update || '', i.petugas_nama || '', i.kendaraan_nama || '', pName, i.nama || '', i.area || '', qtyOf(i), i.status, i.catatan || '']);
+    });
+  downloadCsv('riwayat-antar-kurir.csv', rows);
+};
+
+$('lapDateFilter').onchange = renderLaporan;
+$('btnCopyLaporan').onclick = () => copyText(buildDailyReportText(), 'Laporan harian disalin! Tinggal paste ke grup WA.');
 
 $('kAddNama').oninput = updateDupWarn;
 $('kAddPlot').onchange = updateDupWarn;
@@ -1822,17 +2201,11 @@ async function submitKAddItem(force = false) {
     }, true);
     $('kAddNama').value = ''; $('kAddArea').value = ''; $('kAddWa').value = ''; $('kAddCatatan').value = ''; $('kAddJml').value = '1';
     $('kDupWarn').classList.add('hidden');
-    if (res.deducted) {
-      toast(`Tujuan ditambahkan • Sisa ${res.pool_name}: ${res.sisa_before} → ${res.sisa_after} kalender.`);
-    } else {
-      toast('Tujuan berhasil ditambahkan.');
-    }
+    toast(res.deducted ? `Tujuan ditambahkan • Sisa ${res.pool_name}: ${res.sisa_before} → ${res.sisa_after} kalender.` : 'Tujuan berhasil ditambahkan.');
     await loadState();
   } catch (e) {
     if (!force && e.status === 409 && e.data?.duplicate) {
-      if (confirm(`${e.message}\n\nTetap tambah tujuan ini?`)) {
-        await submitKAddItem(true);
-      }
+      if (confirm(`${e.message}\n\nTetap tambah tujuan ini?`)) await submitKAddItem(true);
       return;
     }
     toast(e.message, 'err');
@@ -1840,7 +2213,6 @@ async function submitKAddItem(force = false) {
 }
 
 $('btnKAddItem').onclick = () => submitKAddItem(false);
-
 $('btnEtCancel').onclick = () => $('editTeamModal').classList.add('hidden');
 $('btnEtSave').onclick = async () => {
   const petugas = $('etP1').value.trim();
@@ -1848,26 +2220,17 @@ $('btnEtSave').onclick = async () => {
   try {
     await api('/api/admin/update-route-team', 'POST', {
       plotting_id: Number($('etPlotId').value),
-      petugas,
-      petugas_2: $('etP2').value.trim(),
-      petugas_3: $('etP3').value.trim(),
-      kendaraan: $('etKendaraan').value
+      petugas, petugas_2: $('etP2').value.trim(), petugas_3: $('etP3').value.trim(), kendaraan: $('etKendaraan').value
     }, true);
     $('editTeamModal').classList.add('hidden');
     toast('Tim rute berhasil diperbarui.');
     await loadState();
-  } catch (e) {
-    toast(e.message, 'err');
-  }
+  } catch (e) { toast(e.message, 'err'); }
 };
 
 $('btnKCreatePlot').onclick = async () => {
   try {
-    await api('/api/admin/create-plotting', 'POST', {
-      nama_rute: $('kNewPlotName').value,
-      area: $('kNewPlotArea').value,
-      pj_rekomendasi: $('kNewPlotPj').value
-    }, true);
+    await api('/api/admin/create-plotting', 'POST', { nama_rute: $('kNewPlotName').value, area: $('kNewPlotArea').value, pj_rekomendasi: $('kNewPlotPj').value }, true);
     $('kNewPlotName').value = ''; $('kNewPlotArea').value = ''; $('kNewPlotPj').value = '';
     toast('Plotingan baru dibuat.');
     await loadState();
@@ -1877,12 +2240,7 @@ $('btnKCreatePlot').onclick = async () => {
 $('btnEpCancel').onclick = () => $('editPlotModal').classList.add('hidden');
 $('btnEpSave').onclick = async () => {
   try {
-    await api('/api/admin/edit-plotting', 'POST', {
-      id: Number($('epId').value),
-      nama_rute: $('epNama').value,
-      area: $('epArea').value,
-      pj_rekomendasi: $('epPj').value
-    }, true);
+    await api('/api/admin/edit-plotting', 'POST', { id: Number($('epId').value), nama_rute: $('epNama').value, area: $('epArea').value, pj_rekomendasi: $('epPj').value }, true);
     $('editPlotModal').classList.add('hidden');
     toast('Plotingan diperbarui.');
     await loadState();
@@ -1898,32 +2256,34 @@ $('btnKImportCouriers').onclick = async () => {
   } catch (e) { toast(e.message, 'err'); }
 };
 
-$('kCsvFile').onchange = async e => {
-  const file = e.target.files?.[0];
-  if (!file) return;
-  $('kCsvText').value = await file.text();
-};
-
+$('kCsvFile').onchange = async e => { const f = e.target.files?.[0]; if (f) $('kCsvText').value = await f.text(); };
 $('btnKImportCsv').onclick = async () => {
   try {
-    const r = await api('/api/admin/import-csv', 'POST', { text: $('kCsvText').value }, true);
+    const r = await api('/api/admin/import-csv', 'POST', {
+      text: $('kCsvText').value,
+      update_existing: $('kCsvUpdateExisting').checked
+    }, true);
     $('kCsvText').value = ''; $('kCsvFile').value = '';
-    const skipTxt = r.skipped_duplicates > 0 ? ` (${r.skipped_duplicates} duplikat parent dilewati)` : '';
-    toast(`Berhasil import ${r.imported} tujuan (${r.createdPlots} plotingan baru)${skipTxt}.`);
+    const updTxt = r.updated ? `, ${r.updated} diperbarui` : '';
+    const skipTxt = r.skipped_duplicates > 0 ? `, ${r.skipped_duplicates} dilewati` : '';
+    toast(`Impor tujuan selesai: ${r.imported} baru${updTxt}${skipTxt} (${r.createdPlots} plotingan baru).`);
     await loadState();
   } catch (e) { toast(e.message, 'err'); }
 };
 
+$('btnBackupAllCsv').onclick = () => {
+  exportItemsCsv();
+  exportRecapCsv();
+  exportRankCsv();
+  toast('Backup CSV Tujuan, Rekap Transport, dan Peringkat Pengantar diunduh.');
+};
+
 $('btnKResetData').onclick = async () => {
-  if (!confirm('Hapus SEMUA plotingan, daftar tujuan, dan antrean pengajuan? (Nama pengantar & tarif tetap aman.)')) return;
-  const typed = prompt('Ketik kata RESET (huruf besar) untuk mengonfirmasi:');
-  if (typed !== 'RESET') {
-    toast('Reset dibatalkan.', 'err');
-    return;
-  }
+  if (!confirm('Hapus SEMUA plotingan, daftar tujuan, dan antrean pengajuan?')) return;
+  if (prompt('Ketik kata RESET (huruf besar) untuk mengonfirmasi:') !== 'RESET') return toast('Reset dibatalkan.', 'err');
   try {
     await api('/api/admin/reset-data', 'POST', { confirm: 'RESET' }, true);
-    toast('Semua data plotingan & tujuan berhasil dibersihkan. Silakan impor CSV baru.');
+    toast('Semua data plotingan & tujuan berhasil dibersihkan.');
     await loadState();
   } catch (e) { toast(e.message, 'err'); }
 };
@@ -1931,29 +2291,28 @@ $('btnKResetData').onclick = async () => {
 $('btnSaveTarif').onclick = async () => {
   try {
     await api('/api/admin/settings', 'POST', {
-      tarif_motor: Number($('tMotor').value || 0),
+      tarif_motor_dekat: Number($('tMotorDekat').value || 0),
+      tarif_motor_sedang: Number($('tMotorSedang').value || 0),
+      tarif_motor_jauh: Number($('tMotorJauh').value || 0),
+      tarif_motor: Number($('tMotorSedang').value || 0),
       tarif_mobil: Number($('tMobil').value || 0),
       tarif_ikut: Number($('tIkut').value || 0)
     }, true);
-    toast('Tarif transport disimpan.');
+    toast('Tarif default transport disimpan.');
     await loadState();
   } catch (e) { toast(e.message, 'err'); }
 };
 
 $('btnExportCsv').onclick = exportRecapCsv;
 $('btnExportItemsCsv').onclick = exportItemsCsv;
+$('btnExportRankCsv').onclick = exportRankCsv;
 
 $('btnEdCancel').onclick = () => $('editModal').classList.add('hidden');
 $('btnEdSave').onclick = async () => {
   try {
     const res = await api('/api/admin/edit-item', 'POST', {
-      id: Number($('edId').value),
-      jenis: $('edJenis').value,
-      nama: $('edNama').value,
-      area: $('edArea').value,
-      no_wa: $('edWa').value,
-      jumlah: Number($('edJml').value || 1),
-      catatan: $('edCatatan').value
+      id: Number($('edId').value), jenis: $('edJenis').value, nama: $('edNama').value, area: $('edArea').value,
+      no_wa: $('edWa').value, jumlah: Number($('edJml').value || 1), catatan: $('edCatatan').value
     }, true);
     $('editModal').classList.add('hidden');
     toast(res.sisa_diff_note ? `Tujuan diperbarui. ${res.sisa_diff_note}` : 'Tujuan diperbarui.');
@@ -1965,40 +2324,30 @@ $('btnPkCancel').onclick = () => $('pickedModal').classList.add('hidden');
 $('btnPkSave').onclick = async () => {
   try {
     const res = await api('/api/admin/mark-picked-up', 'POST', {
-      id: Number($('pkId').value),
-      qty: Number($('pkQty').value),
-      catatan: $('pkNote').value.trim() || 'Diambil sendiri'
+      id: Number($('pkId').value), qty: Number($('pkQty').value), catatan: $('pkNote').value.trim() || 'Diambil sendiri'
     }, true);
     $('pickedModal').classList.add('hidden');
-    if (res.loket_warning) {
-      toast(res.loket_warning, 'err');
-    } else if (res.split) {
-      toast(`Berhasil diambil ${res.taken} pcs (Terkirim). Sisa baris asli: ${res.remaining} pcs.`);
-    } else if (res.auto_finished) {
-      toast('Ditandai Diambil Sendiri & plotingan otomatis Selesai!');
-    } else {
-      toast('Ditandai Diambil Sendiri dan sudah sinkron ke rute.');
-    }
+    if (res.loket_warning) toast(res.loket_warning, 'err');
+    else if (res.split) toast(`Berhasil diambil ${res.taken} pcs (Terkirim). Sisa: ${res.remaining} pcs.`);
+    else if (res.auto_finished) toast('Ditandai Diambil Sendiri & plotingan otomatis Selesai!');
+    else toast('Ditandai Diambil Sendiri dan sudah sinkron ke rute.');
     await loadState();
   } catch (e) { toast(e.message, 'err'); }
 };
 
-// ===== DATA LOKET DI PANEL KOORDINATOR (SINKRON /api/pickups) =====
+// ===== DATA LOKET DI PANEL KOORDINATOR =====
 let santriCat = 'santri_putra';
 const santriCache = {};
 const santriSisaInfoCache = {};
 const SANTRI_LABEL_MAP = { santri_putra: 'Santri Putra', santri_putri: 'Santri Putri', smp: 'SMP', po: 'Order', sisa_bebas: 'Sisa Bebas' };
 const santriLabel = (cat) => SANTRI_LABEL_MAP[cat] || cat;
 const isSantriCatKoor = (cat) => cat === 'santri_putra' || cat === 'santri_putri' || cat === 'smp';
+const isPutraPutriCat = (cat) => cat === 'santri_putra' || cat === 'santri_putri';
 
 async function loketApi(url, method = 'GET', body = null) {
   const headers = { 'Content-Type': 'application/json' };
   if (adminPin) headers['X-Loket-Pin'] = adminPin;
-  const res = await fetch(url, {
-    method,
-    headers,
-    body: body ? JSON.stringify(body) : null
-  });
+  const res = await fetch(url, { method, headers, body: body ? JSON.stringify(body) : null });
   const data = await res.json().catch(() => ({ ok: false, error: 'Respon server tidak valid.' }));
   if (!res.ok || data.ok === false) throw new Error(data.error || 'Terjadi kesalahan.');
   return data;
@@ -2007,30 +2356,23 @@ async function loketApi(url, method = 'GET', body = null) {
 function renderSisaInfoBar(si) {
   const bar = $('sSisaInfoBar');
   if (!bar) return;
-  if (santriCat !== 'po' && santriCat !== 'sisa_bebas') {
-    bar.classList.add('hidden');
-    return;
-  }
+  if (santriCat !== 'po' && santriCat !== 'sisa_bebas') { bar.classList.add('hidden'); return; }
   const info = si || santriSisaInfoCache[santriCat] || state.sisa_info || null;
-  if (!info) {
-    bar.classList.add('hidden');
-    return;
-  }
-  bar.innerHTML = `Kuota Pool <b>Pre-Order</b>: <b>${Number(info.pool_total || 0)} pcs</b> • Terpakai Order: <b>${Number(info.po_total || 0)}</b> • Terpakai Sisa Bebas: <b>${Number(info.sisa_used || 0)}</b> • Tersisa: <b>${Number(info.remaining || 0)} pcs</b>`;
+  if (!info) { bar.classList.add('hidden'); return; }
+  const pindTxt = Number(info.pindahan_santri_qty || 0) > 0 ? ` • Pindahan Santri (non-kuota): <b>${info.pindahan_santri_qty} pcs</b>` : '';
+  bar.innerHTML = `Kuota Pool <b>Pre-Order</b>: <b>${Number(info.pool_total || 0)} pcs</b> • Order Web: <b>${Number(info.po_total || 0)}</b> • Sisa Bebas: <b>${Number(info.sisa_used || 0)}</b> • Tersisa: <b>${Number(info.remaining || 0)} pcs</b>${pindTxt}`;
   bar.classList.remove('hidden');
 }
 
 async function loadSantri(cat = santriCat, force = false) {
   if (!adminPin) return;
-  if (!force && santriCache[cat]) {
-    renderSantri();
-    return;
-  }
+  if (!force && santriCache[cat]) { renderSantri(); return; }
   $('sTableBody').innerHTML = `<tr><td colspan="4" class="muted">Memuat data ${santriLabel(cat)}...</td></tr>`;
   try {
     const data = await loketApi('/api/pickups?kategori=' + encodeURIComponent(cat));
     santriCache[cat] = Array.isArray(data.items) ? data.items : [];
     santriSisaInfoCache[cat] = data.sisa_info || null;
+    if (data.order_meta_map) state.order_meta_map = data.order_meta_map;
     renderSantri();
   } catch (e) {
     $('sTableBody').innerHTML = `<tr><td colspan="4" class="muted" style="color:var(--bad);">${esc(e.message)}</td></tr>`;
@@ -2040,6 +2382,8 @@ async function loadSantri(cat = santriCat, force = false) {
 function renderSantri() {
   const label = santriLabel(santriCat);
   const isS = isSantriCatKoor(santriCat);
+  const isPP = isPutraPutriCat(santriCat);
+  const isOrder = santriCat === 'po';
   const defQty = isS ? 3 : 1;
   $('sClearLabel').textContent = label;
   $('sKpiOrangLbl').textContent = isS ? 'Santri' : 'Data';
@@ -2093,24 +2437,50 @@ function renderSantri() {
     const rem = Math.max(0, jml - qd);
     const isDone = it.status === 'diambil';
     const isPartial = it.status === 'sebagian';
+    const isPindahan = String(it.source || '') === 'pindahan_santri';
+    const meta = (state.order_meta_map || {})[String(it.id)] || {};
+
     const stBadge = isDone
       ? '<span class="badge b-selesai" style="margin-top:3px;">Diambil</span>'
       : (isPartial
         ? `<span class="badge b-warn" style="margin-top:3px;">Sebagian (${qd}/${jml})</span>`
         : '<span class="badge b-tersedia" style="margin-top:3px;">Belum</span>');
+
+    let orderExtras = '';
+    if (isOrder) {
+      if (isPindahan) orderExtras += ` <span class="badge b-pindah">Pindahan Santri</span>`;
+      if (meta.cancelled) orderExtras += ` <span class="badge b-bad">Dibatalkan</span>`;
+      else if (meta.verified) orderExtras += ` <span class="badge b-selesai">QRIS Dicek</span>`;
+      else if (!isPindahan) orderExtras += ` <span class="badge b-pending">Cek QRIS</span>`;
+      if (meta.resi) orderExtras += `<div class="muted">Resi: <b>${esc(meta.resi)}</b></div>`;
+    }
+
+    let extraBtns = '';
+    if (isPP) {
+      extraBtns += `<button class="btn btn-ghost btn-sm" type="button" data-smove="${it.id}">Ke Order</button>`;
+    }
+    if (isOrder) {
+      if (isPindahan) extraBtns += `<button class="btn btn-ghost btn-sm" type="button" data-srestore="${it.id}">Ke Santri</button>`;
+      if (!meta.cancelled) {
+        extraBtns += `<button class="btn btn-ghost btn-sm" type="button" data-sverify="${it.id}" data-val="${meta.verified ? 0 : 1}">${meta.verified ? 'Batal Cek' : 'Cek QRIS'}</button>`;
+        extraBtns += `<button class="btn btn-ghost btn-sm" type="button" data-scopyaddr="${it.id}">Salin Alamat</button>`;
+        extraBtns += `<button class="btn btn-ghost btn-sm" type="button" data-sresi="${it.id}">${meta.resi ? 'Ubah Resi' : 'Isi Resi'}</button>`;
+        if (meta.resi) extraBtns += `<button class="btn btn-primary btn-sm" type="button" data-swaresi="${it.id}">WA Resi</button>`;
+        extraBtns += `<button class="btn btn-danger btn-sm" type="button" data-scancelord="${it.id}">Batal Order</button>`;
+      }
+    }
+
     return `
       <tr>
-        <td><b>${esc(it.nama)}</b><div class="muted">${esc(it.kelompok || '-')}</div>${it.catatan ? `<div class="muted">${esc(it.catatan)}</div>` : ''}</td>
+        <td><b>${esc(it.nama)}</b>${orderExtras}<div class="muted">${esc(it.kelompok || '-')}</div>${it.catatan ? `<div class="muted">${esc(it.catatan)}</div>` : ''}</td>
         <td><b>${jml}</b></td>
-        <td>
-          ${payBadgeHtml(it.payment_status)}<br/>
-          ${stBadge}
-        </td>
+        <td>${payBadgeHtml(it.payment_status)}<br/>${stBadge}</td>
         <td>
           <div class="row-actions">
-            ${!isDone ? `<button class="btn btn-ok btn-sm" type="button" data-smark="${it.id}" data-sact="ambil">Ceklis</button>` : ''}
-            ${(!isS && !isDone && rem > 1) ? `<button class="btn btn-warn btn-sm" type="button" data-smark="${it.id}" data-sact="sebagian">Sebagian</button>` : ''}
+            ${(!isDone && jml > 0 && !meta.cancelled) ? `<button class="btn btn-ok btn-sm" type="button" data-smark="${it.id}" data-sact="ambil">Ceklis</button>` : ''}
+            ${(!isS && !isDone && rem > 1 && !meta.cancelled) ? `<button class="btn btn-warn btn-sm" type="button" data-smark="${it.id}" data-sact="sebagian">Sebagian</button>` : ''}
             ${(isDone || isPartial) ? `<button class="btn btn-ghost btn-sm" type="button" data-smark="${it.id}" data-sact="batal">Batal</button>` : ''}
+            ${extraBtns}
             <button class="btn btn-ghost btn-sm" type="button" data-sedit="${it.id}">Edit</button>
             <button class="btn btn-danger btn-sm" type="button" data-sdel="${it.id}">Hapus</button>
           </div>
@@ -2119,28 +2489,104 @@ function renderSantri() {
     `;
   }).join('');
 
-  if (!rows.length) {
-    htmlRows = `<tr><td colspan="4" class="muted">Belum ada data yang cocok.</td></tr>`;
-  } else if (rows.length > maxShow) {
-    htmlRows += `<tr><td colspan="4" class="muted">Menampilkan ${maxShow} dari ${rows.length} data. Gunakan pencarian/filter kamar.</td></tr>`;
-  }
+  if (!rows.length) htmlRows = `<tr><td colspan="4" class="muted">Belum ada data yang cocok.</td></tr>`;
+  else if (rows.length > maxShow) htmlRows += `<tr><td colspan="4" class="muted">Menampilkan ${maxShow} dari ${rows.length} data. Gunakan pencarian/filter kamar.</td></tr>`;
   $('sTableBody').innerHTML = htmlRows;
 
-  $('sTableBody').querySelectorAll('[data-smark]').forEach(b => {
-    b.onclick = () => toggleSantriMark(Number(b.dataset.smark), b.dataset.sact);
+  $('sTableBody').querySelectorAll('[data-smark]').forEach(b => b.onclick = () => toggleSantriMark(Number(b.dataset.smark), b.dataset.sact));
+  $('sTableBody').querySelectorAll('[data-sedit]').forEach(b => b.onclick = () => openEditSantri(Number(b.dataset.sedit)));
+  $('sTableBody').querySelectorAll('[data-sdel]').forEach(b => b.onclick = () => deleteSantri(Number(b.dataset.sdel)));
+  $('sTableBody').querySelectorAll('[data-smove]').forEach(b => b.onclick = () => moveSantriToOrder(Number(b.dataset.smove)));
+  $('sTableBody').querySelectorAll('[data-srestore]').forEach(b => b.onclick = () => restoreOrderToSantri(Number(b.dataset.srestore)));
+  $('sTableBody').querySelectorAll('[data-sverify]').forEach(b => b.onclick = () => updateOrderMeta(Number(b.dataset.sverify), { verified: Number(b.dataset.val) === 1 }));
+  $('sTableBody').querySelectorAll('[data-sresi]').forEach(b => b.onclick = () => {
+    const id = Number(b.dataset.sresi);
+    const cur = (state.order_meta_map || {})[String(id)]?.resi || '';
+    const resi = prompt('Masukkan Nomor Resi (J&T / Pos):', cur);
+    if (resi === null) return;
+    updateOrderMeta(id, { resi: resi.trim() });
   });
-  $('sTableBody').querySelectorAll('[data-sedit]').forEach(b => {
-    b.onclick = () => openEditSantri(Number(b.dataset.sedit));
+  $('sTableBody').querySelectorAll('[data-scopyaddr]').forEach(b => b.onclick = () => {
+    const it = (santriCache[santriCat] || []).find(x => x.id === Number(b.dataset.scopyaddr));
+    if (!it) return;
+    const txt = `Nama: ${it.nama}\nEkspedisi/Ket: ${it.kelompok || '-'}\nJumlah: ${qtyOf(it)} pcs\nCatatan/Alamat: ${it.catatan || '-'}`;
+    copyText(txt, 'Format alamat berhasil disalin!');
   });
-  $('sTableBody').querySelectorAll('[data-sdel]').forEach(b => {
-    b.onclick = () => deleteSantri(Number(b.dataset.sdel));
+  $('sTableBody').querySelectorAll('[data-swaresi]').forEach(b => b.onclick = () => {
+    const it = (santriCache[santriCat] || []).find(x => x.id === Number(b.dataset.swaresi));
+    if (!it) return;
+    const resi = (state.order_meta_map || {})[String(it.id)]?.resi || '';
+    const phone = extractPhoneFromText(`${it.kelompok || ''} ${it.catatan || ''}`);
+    const msg = `Assalamu'alaikum ${it.nama}, pesanan Kalender 2027 (${qtyOf(it)} pcs) sudah kami kirim (${it.kelompok || '-'}).\nNo. Resi: ${resi}\nTerima kasih.`;
+    if (phone) window.open(`${waLink(phone)}?text=${encodeURIComponent(msg)}`, '_blank');
+    else copyText(msg, 'Nomor WA tidak terdeteksi — pesan resi disalin!');
   });
+  $('sTableBody').querySelectorAll('[data-scancelord]').forEach(b => b.onclick = () => cancelOrder(Number(b.dataset.scancelord)));
+}
+
+async function moveSantriToOrder(id) {
+  const it = (santriCache[santriCat] || []).find(x => x.id === id);
+  if (!it) return;
+  if (!confirm(`Pindahkan "${it.nama}" ke tab Order (tidak ikut terhitung kuota Web Order baru)?`)) return;
+  try {
+    await loketApi('/api/pickups/move-to-order', 'POST', { id, petugas: 'Koordinator' });
+    delete santriCache[santriCat];
+    delete santriCache['po'];
+    toast(`"${it.nama}" dipindah ke tab Order (non-kuota web).`);
+    await loadSantri(santriCat, true);
+    await loadState();
+  } catch (e) { toast(e.message, 'err'); }
+}
+
+async function restoreOrderToSantri(id) {
+  const it = (santriCache[santriCat] || []).find(x => x.id === id);
+  if (!it) return;
+  if (!confirm(`Kembalikan "${it.nama}" ke tab Santri asalnya?`)) return;
+  try {
+    await loketApi('/api/pickups/restore-to-santri', 'POST', { id, petugas: 'Koordinator' });
+    delete santriCache['po'];
+    delete santriCache['santri_putra'];
+    delete santriCache['santri_putri'];
+    toast(`"${it.nama}" dikembalikan ke tab Santri.`);
+    await loadSantri(santriCat, true);
+    await loadState();
+  } catch (e) { toast(e.message, 'err'); }
+}
+
+async function updateOrderMeta(id, payload) {
+  try {
+    const res = await loketApi('/api/pickups/order-meta', 'POST', { id, ...payload, petugas: 'Koordinator' });
+    state.order_meta_map[String(id)] = res.meta;
+    if (res.item) {
+      const list = santriCache[santriCat] || [];
+      const idx = list.findIndex(x => x.id === id);
+      if (idx >= 0) list[idx] = res.item;
+    }
+    renderSantri();
+    toast('Status order diperbarui.');
+  } catch (e) { toast(e.message, 'err'); }
+}
+
+async function cancelOrder(id) {
+  const it = (santriCache[santriCat] || []).find(x => x.id === id);
+  if (!it) return;
+  const note = prompt(`Batalkan order "${it.nama}"? Stok akan dikembalikan dan riwayat tetap tersimpan.\nAlasan (opsional):`, 'Batal transfer');
+  if (note === null) return;
+  try {
+    const res = await loketApi('/api/pickups/cancel-order', 'POST', { id, catatan: note, petugas: 'Koordinator' });
+    state.order_meta_map[String(id)] = res.meta;
+    if (res.sisa_info) santriSisaInfoCache[santriCat] = res.sisa_info;
+    toast(`Order dibatalkan (${res.restored_qty} pcs kembali ke stok).`);
+    await loadSantri(santriCat, true);
+    await loadState();
+  } catch (e) { toast(e.message, 'err'); }
 }
 
 async function toggleSantriMark(id, action) {
   const it = (santriCache[santriCat] || []).find(x => x.id === id);
   if (!it) return;
   let qtyAdd = 0;
+  let pengambil = '';
   if (action === 'sebagian') {
     const jml = Math.max(0, Number(it.jumlah ?? 0));
     const qd = Math.min(jml, Math.max(0, Number(it.qty_diambil) || 0));
@@ -2148,35 +2594,25 @@ async function toggleSantriMark(id, action) {
     const input = prompt(`Ambil sebagian untuk "${it.nama}" (sisa ${rem} pcs).\nMasukkan jumlah diambil sekarang (1–${rem}):`, '1');
     if (input === null) return;
     qtyAdd = Math.floor(Number(input));
-    if (!Number.isFinite(qtyAdd) || qtyAdd < 1 || qtyAdd > rem) {
-      toast(`Jumlah harus antara 1 sampai ${rem}.`, 'err');
-      return;
-    }
+    if (!Number.isFinite(qtyAdd) || qtyAdd < 1 || qtyAdd > rem) return toast(`Jumlah harus antara 1 sampai ${rem}.`, 'err');
   }
-  if ((action === 'ambil' || action === 'sebagian') && it.payment_status === 'belum_lunas') {
-    if (!confirm(`Peringatan: "${it.nama}" masih Belum Lunas. Tetap tandai sudah diambil?`)) return;
+  if (action === 'ambil' || action === 'sebagian') {
+    if (it.payment_status === 'belum_lunas' && !confirm(`Peringatan: "${it.nama}" masih Belum Lunas. Tetap tandai sudah diambil?`)) return;
+    const pInp = prompt('Diambil oleh (opsional — isi jika dititipkan ke teman/wali, kosongkan jika diambil sendiri):', '');
+    if (pInp === null) return;
+    pengambil = pInp.trim();
   }
   if (action === 'batal' && !confirm(`Batalkan status diambil untuk "${it.nama}"?`)) return;
   try {
     const res = await loketApi('/api/pickups/mark', 'POST', {
-      id,
-      action,
-      qty_add: qtyAdd,
-      expected_qty_diambil: Number(it.qty_diambil || 0),
-      petugas: 'Koordinator'
+      id, action, qty_add: qtyAdd, pengambil, expected_qty_diambil: Number(it.qty_diambil || 0), petugas: 'Koordinator'
     });
     const list = santriCache[santriCat] || [];
     const idx = list.findIndex(x => x.id === id);
     if (idx >= 0 && res.item) list[idx] = res.item;
     if (res.sisa_info) santriSisaInfoCache[santriCat] = res.sisa_info;
     renderSantri();
-    toast(
-      action === 'ambil'
-        ? `Ditandai diambil: ${it.nama}`
-        : action === 'sebagian'
-          ? `Diambil sebagian (+${qtyAdd} pcs): ${it.nama}`
-          : `Dibatalkan: ${it.nama}`
-    );
+    toast(action === 'ambil' ? `Ditandai diambil: ${it.nama}` : action === 'sebagian' ? `Diambil sebagian (+${qtyAdd} pcs): ${it.nama}` : `Dibatalkan: ${it.nama}`);
     await loadState();
   } catch (e) { toast(e.message, 'err'); }
 }
@@ -2224,16 +2660,7 @@ $('btnSExportCsv').onclick = () => {
   const items = santriCache[santriCat] || [];
   const rows = [['Nama', 'Kamar/Kelompok', 'Jumlah', 'Status Bayar', 'Status Ambil', 'Qty Diambil', 'Oleh', 'Catatan']];
   for (const it of items) {
-    rows.push([
-      it.nama || '',
-      it.kelompok || '',
-      Math.max(0, Number(it.jumlah ?? 0)),
-      payLabelText(it.payment_status),
-      it.status === 'diambil' ? 'Diambil' : (it.status === 'sebagian' ? 'Sebagian' : 'Belum'),
-      it.qty_diambil || 0,
-      it.diambil_oleh || '',
-      it.catatan || ''
-    ]);
+    rows.push([it.nama || '', it.kelompok || '', Math.max(0, Number(it.jumlah ?? 0)), payLabelText(it.payment_status), it.status === 'diambil' ? 'Diambil' : (it.status === 'sebagian' ? 'Sebagian' : 'Belum'), it.qty_diambil || 0, it.diambil_oleh || '', it.catatan || '']);
   }
   downloadCsv(`data-${santriCat}.csv`, rows);
 };
@@ -2242,45 +2669,36 @@ $('sFilterKamar').onchange = renderSantri;
 $('sFilterAmbil').onchange = renderSantri;
 $('sFilterBayar').onchange = renderSantri;
 
-$('sCsvFile').onchange = async e => {
-  const file = e.target.files?.[0];
-  if (!file) return;
-  $('sCsvText').value = await file.text();
-};
-
+$('sCsvFile').onchange = async e => { const file = e.target.files?.[0]; if (file) $('sCsvText').value = await file.text(); };
 $('btnSImportCsv').onclick = async () => {
   const text = $('sCsvText').value.trim();
   if (!text) return toast('Upload file CSV atau tempel data terlebih dahulu.', 'err');
   $('btnSImportCsv').disabled = true;
   try {
-    const r = await loketApi('/api/pickups/import-csv', 'POST', { kategori: santriCat, text, petugas: 'Koordinator' });
+    const r = await loketApi('/api/pickups/import-csv', 'POST', {
+      kategori: santriCat, text, update_existing: $('sCsvUpdateExisting').checked, petugas: 'Koordinator'
+    });
     $('sCsvText').value = ''; $('sCsvFile').value = '';
     if (r.sisa_info) santriSisaInfoCache[santriCat] = r.sisa_info;
-    const skipTxt = r.skipped_duplicates > 0 ? ` (${r.skipped_duplicates} duplikat dilewati)` : '';
+    const updTxt = r.updated ? `, ${r.updated} diperbarui` : '';
+    const skipTxt = r.skipped_duplicates > 0 ? `, ${r.skipped_duplicates} dilewati` : '';
     const warnTxt = r.quota_warning ? ` • ${r.quota_warning}` : '';
-    toast(`Berhasil impor ${r.imported} data (${r.added_qty} pcs)${skipTxt}.${warnTxt}`, r.quota_warning ? 'err' : 'ok');
+    toast(`Impor selesai: ${r.imported} baru (${r.added_qty} pcs)${updTxt}${skipTxt}.${warnTxt}`, r.quota_warning ? 'err' : 'ok');
     await loadSantri(santriCat, true);
     await loadState();
-  } catch (e) {
-    toast(e.message, 'err');
-  } finally {
-    $('btnSImportCsv').disabled = false;
-  }
+  } catch (e) { toast(e.message, 'err'); } finally { $('btnSImportCsv').disabled = false; }
 };
 
 $('btnSAdd').onclick = async () => {
   const nama = $('sAddNama').value.trim();
   if (!nama) return toast('Nama wajib diisi.', 'err');
   const isS = isSantriCatKoor(santriCat);
+  const rawJml = $('sAddJml').value;
   try {
     const res = await loketApi('/api/pickups/add', 'POST', {
-      kategori: santriCat,
-      nama,
-      kelompok: $('sAddKamar').value.trim(),
-      jumlah: Number($('sAddJml').value || (isS ? 3 : 1)),
-      payment_status: $('sAddPay').value,
-      catatan: $('sAddCatatan').value.trim(),
-      petugas: 'Koordinator'
+      kategori: santriCat, nama, kelompok: $('sAddKamar').value.trim(),
+      jumlah: rawJml === '' ? (isS ? 3 : 1) : Math.max(0, Number(rawJml)),
+      payment_status: $('sAddPay').value, catatan: $('sAddCatatan').value.trim(), petugas: 'Koordinator'
     });
     if (res.sisa_info) santriSisaInfoCache[santriCat] = res.sisa_info;
     $('sAddNama').value = ''; $('sAddKamar').value = ''; $('sAddJml').value = isS ? '3' : '1'; $('sAddPay').value = isS ? 'belum_lunas' : 'lunas'; $('sAddCatatan').value = '';
@@ -2293,14 +2711,11 @@ $('btnSAdd').onclick = async () => {
 $('btnEsCancel').onclick = () => $('editSantriModal').classList.add('hidden');
 $('btnEsSave').onclick = async () => {
   try {
+    const rawJml = $('esJumlah').value;
     const res = await loketApi('/api/pickups/edit', 'POST', {
-      id: Number($('esId').value),
-      nama: $('esNama').value.trim(),
-      kelompok: $('esKamar').value.trim(),
-      jumlah: Math.max(1, Number($('esJumlah').value || (isSantriCatKoor(santriCat) ? 3 : 1))),
-      payment_status: $('esPay').value,
-      catatan: $('esCatatan').value.trim(),
-      petugas: 'Koordinator'
+      id: Number($('esId').value), nama: $('esNama').value.trim(), kelompok: $('esKamar').value.trim(),
+      jumlah: rawJml === '' ? 0 : Math.max(0, Number(rawJml)),
+      payment_status: $('esPay').value, catatan: $('esCatatan').value.trim(), petugas: 'Koordinator'
     });
     const list = santriCache[santriCat] || [];
     const idx = list.findIndex(x => x.id === Number($('esId').value));
@@ -2316,8 +2731,7 @@ $('btnEsSave').onclick = async () => {
 $('btnSClear').onclick = async () => {
   const label = santriLabel(santriCat);
   if (!confirm(`Hapus SEMUA data pada tab "${label}"?`)) return;
-  const typed = prompt(`Ketik kata HAPUS (huruf besar) untuk menghapus seluruh data "${label}":`);
-  if (typed !== 'HAPUS') return toast('Dibatalkan.', 'err');
+  if (prompt(`Ketik kata HAPUS (huruf besar) untuk menghapus seluruh data "${label}":`) !== 'HAPUS') return toast('Dibatalkan.', 'err');
   try {
     const r = await loketApi('/api/pickups/clear-category', 'POST', { kategori: santriCat, confirm: 'HAPUS', petugas: 'Koordinator' });
     delete santriCache[santriCat];
@@ -2328,29 +2742,24 @@ $('btnSClear').onclick = async () => {
   } catch (e) { toast(e.message, 'err'); }
 };
 
-// ===== RIWAYAT LOKET DI PANEL KOORDINATOR =====
+// ===== RIWAYAT LOKET & AUDIT =====
 let lastKoorLogs = [];
 const KLOG_CAT_MAP = {
-  santri_putra: 'Santri Putra',
-  santri_putri: 'Santri Putri',
-  smp: 'SMP',
-  po: 'Order',
-  sisa_bebas: 'Sisa Bebas'
+  santri_putra: 'Santri Putra', santri_putri: 'Santri Putri', smp: 'SMP',
+  po: 'Order', sisa_bebas: 'Sisa Bebas', transport: 'Transport', items: 'Tujuan'
 };
 const KLOG_AKSI_MAP = {
-  ambil: ['Ambil', 'b-selesai'],
-  sebagian: ['Sebagian', 'b-warn'],
-  batal: ['Batal', 'b-tunda'],
-  tambah: ['Tambah', 'b-tersedia'],
-  edit: ['Edit', 'b-tersedia'],
-  import_csv: ['Impor CSV', 'b-pindah'],
-  hapus: ['Hapus', 'b-tunda'],
-  hapus_massal: ['Reset', 'b-tunda']
+  ambil: ['Ambil', 'b-selesai'], sebagian: ['Sebagian', 'b-warn'], batal: ['Batal', 'b-tunda'],
+  tambah: ['Tambah', 'b-tersedia'], edit: ['Edit', 'b-tersedia'], import_csv: ['Impor CSV', 'b-pindah'],
+  ke_order: ['Ke Order', 'b-pindah'], kembali_santri: ['Ke Santri', 'b-pindah'],
+  order_meta: ['Verif/Resi', 'b-tersedia'], batal_order: ['Batal Order', 'b-bad'],
+  ubah_transport: ['Transport', 'b-warn'], ubah_tarif_default: ['Tarif Default', 'b-tersedia'],
+  buka_kunci: ['Buka Kunci', 'b-warn'], hapus: ['Hapus', 'b-tunda'], hapus_massal: ['Reset', 'b-tunda']
 };
 
 async function loadKoorLogs() {
   if (!adminPin) return;
-  $('klTableBody').innerHTML = `<tr><td colspan="5" class="muted">Memuat riwayat loket...</td></tr>`;
+  $('klTableBody').innerHTML = `<tr><td colspan="5" class="muted">Memuat riwayat...</td></tr>`;
   try {
     const params = new URLSearchParams();
     params.set('limit', '500');
@@ -2399,20 +2808,9 @@ $('klSearch').oninput = () => { clearTimeout(window._klT); window._klT = setTime
 $('btnKLogsExport').onclick = () => {
   const rows = [['Waktu WIB', 'Petugas', 'Peran', 'Aksi', 'Kategori', 'Nama', 'Kamar/Kelompok', 'Jumlah', 'Status Bayar', 'Catatan']];
   for (const l of lastKoorLogs) {
-    rows.push([
-      l.waktu_wib || '',
-      l.petugas || '',
-      l.role === 'admin' ? 'Koordinator' : 'Loket',
-      l.aksi || '',
-      KLOG_CAT_MAP[l.kategori] || l.kategori || '',
-      l.nama || '',
-      l.kelompok || '',
-      l.qty || 0,
-      l.payment_status ? payLabelText(l.payment_status) : '',
-      l.catatan || ''
-    ]);
+    rows.push([l.waktu_wib || '', l.petugas || '', l.role === 'admin' ? 'Koordinator' : 'Loket', l.aksi || '', KLOG_CAT_MAP[l.kategori] || l.kategori || '', l.nama || '', l.kelompok || '', l.qty || 0, l.payment_status ? payLabelText(l.payment_status) : '', l.catatan || '']);
   }
-  downloadCsv('riwayat-loket-kalender.csv', rows);
+  downloadCsv('riwayat-loket-audit.csv', rows);
 };
 
 loadState().catch(e => toast(e.message, 'err'));
