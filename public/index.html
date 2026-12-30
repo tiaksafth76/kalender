@@ -241,7 +241,8 @@
 
           <!-- TAB: ANTREAN ACC -->
           <div id="ktab-req">
-            <div class="muted">Pengajuan pindah tujuan dari plotingan lain atau alamat baru dari pengantar.</div>
+            <div class="muted">Pengajuan gabung rute, pindah tujuan dari plotingan lain, atau alamat baru dari pengantar.</div>
+            <div id="joinReqList" style="margin-top:10px; display:grid; gap:10px;"></div>
             <div id="reqList" style="margin-top:10px; display:grid; gap:10px;"></div>
           </div>
 
@@ -316,8 +317,8 @@
                 <button class="tab active" type="button" data-scat="santri_putra">Santri Putra</button>
                 <button class="tab" type="button" data-scat="santri_putri">Santri Putri</button>
                 <button class="tab" type="button" data-scat="smp">SMP</button>
-                <button class="tab" type="button" data-scat="po">PO</button>
-                <button class="tab" type="button" data-scat="sisa_bebas">Sisa Bebas</button>
+                <button class="tab" type="button" data-scat="po">Order</button>
+                <button class="tab hidden" type="button" data-scat="sisa_bebas">Sisa Bebas</button>
               </div>
               <div style="display:flex; gap:6px; flex-wrap:wrap;">
                 <button id="btnSExportCsv" class="btn btn-ghost btn-sm" type="button">Export CSV</button>
@@ -428,7 +429,7 @@
                     <option value="santri_putra">Santri Putra</option>
                     <option value="santri_putri">Santri Putri</option>
                     <option value="smp">SMP</option>
-                    <option value="po">PO</option>
+                    <option value="po">Order</option>
                     <option value="sisa_bebas">Sisa Bebas</option>
                   </select>
                 </div>
@@ -560,6 +561,40 @@
   </div>
 
   <button id="btnToggleKoor" class="koor-corner-btn" type="button">Koordinator</button>
+
+  <!-- MODAL ATUR TIM RUTE AKTIF (KOORDINATOR) -->
+  <div id="editTeamModal" class="hidden" style="position:fixed;inset:0;background:rgba(0,0,0,0.45);display:flex;align-items:center;justify-content:center;padding:16px;z-index:99;">
+    <div class="card" style="width:100%;max-width:440px;margin:0;max-height:90vh;overflow-y:auto;">
+      <h2>Atur Tim Rute Aktif</h2>
+      <div class="muted" id="etPlotName" style="margin-bottom:8px;"></div>
+      <input type="hidden" id="etPlotId" />
+      <label>Pengantar 1 (Wajib)</label>
+      <select id="etP1"></select>
+      <div class="grid2">
+        <div>
+          <label>Pengantar 2 (Opsional)</label>
+          <select id="etP2"></select>
+        </div>
+        <div>
+          <label>Pengantar 3 (Opsional)</label>
+          <select id="etP3"></select>
+        </div>
+      </div>
+      <label>Kendaraan</label>
+      <select id="etKendaraan">
+        <option value="Motor">Motor</option>
+        <option value="Mobil">Mobil</option>
+      </select>
+      <div class="bar-top">
+        <button id="btnEtSave" class="btn btn-primary btn-sm" type="button">Simpan Tim</button>
+        <button id="btnEtCancel" class="btn btn-ghost btn-sm" type="button">Batal</button>
+      </div>
+      <div id="etHelpersWrap" style="margin-top:14px;">
+        <h3 style="margin:0 0 6px;">Anggota Gabung (Bantuan)</h3>
+        <div id="etHelpersList" style="display:grid;gap:6px;"></div>
+      </div>
+    </div>
+  </div>
 
   <!-- MODAL EDIT DATA LOKET (KOORDINATOR) -->
   <div id="editSantriModal" class="hidden" style="position:fixed;inset:0;background:rgba(0,0,0,0.45);display:flex;align-items:center;justify-content:center;padding:16px;z-index:99;">
@@ -722,7 +757,7 @@ function updateAddSisaUI() {
   }
 
   const { reserved, available } = getAvailableSisa(pool);
-  const resNote = reserved > 0 ? ` • ${reserved} tertahan di Loket PO/Sisa` : '';
+  const resNote = reserved > 0 ? ` • ${reserved} tertahan di Loket Order/Sisa` : '';
   if (available < qty) {
     chk.checked = false;
     chk.disabled = true;
@@ -782,7 +817,12 @@ async function api(url, method = 'GET', body = null, useAdmin = false) {
     body: body ? JSON.stringify(body) : null
   });
   const data = await res.json().catch(() => ({ ok: false, error: 'Respon server tidak valid.' }));
-  if (!res.ok || data.ok === false) throw new Error(data.error || 'Terjadi kesalahan.');
+  if (!res.ok || data.ok === false) {
+    const err = new Error(data.error || 'Terjadi kesalahan.');
+    err.status = res.status;
+    err.data = data;
+    throw err;
+  }
   return data;
 }
 
@@ -1033,7 +1073,36 @@ async function handleCancelJoin(joinId) {
 // ===== KOORDINATOR =====
 function renderKoor() {
   const pendingReqs = state.item_requests.filter(r => r.status === 'pending');
-  $('badgeReqCount').textContent = pendingReqs.length ? `(${pendingReqs.length})` : '';
+  const pendingJoins = (state.join_requests || []).filter(j => j.status === 'pending');
+  const totalPending = pendingReqs.length + pendingJoins.length;
+  $('badgeReqCount').textContent = totalPending ? `(${totalPending})` : '';
+
+  const joinBox = $('joinReqList');
+  if (!pendingJoins.length) {
+    joinBox.innerHTML = '';
+  } else {
+    joinBox.innerHTML = pendingJoins.map(j => {
+      const pName = state.plottings.find(p => p.id === j.plotting_id)?.nama_rute || '-';
+      return `
+        <div class="plot-item" style="border-color:#93c5fd;background:#eff6ff;">
+          <div class="plot-head">
+            <div>
+              <div class="plot-name">${esc(j.actor_names || '-')} <span class="badge b-pindah">Gabung Rute</span></div>
+              <div class="plot-meta">Ingin gabung ke <b>${esc(pName)}</b> • Kendaraan: <b>${esc(j.kendaraan || '-')}</b></div>
+              ${j.created_at ? `<div class="plot-meta">${esc(j.created_at)}</div>` : ''}
+            </div>
+            <span class="badge b-pending">Menunggu ACC</span>
+          </div>
+          <div class="row-actions">
+            <button class="btn btn-ok btn-sm" type="button" data-joinacc="${j.id}">ACC Gabung</button>
+            <button class="btn btn-danger btn-sm" type="button" data-joinrej="${j.id}">Tolak</button>
+          </div>
+        </div>
+      `;
+    }).join('');
+    joinBox.querySelectorAll('[data-joinacc]').forEach(b => b.onclick = () => decideJoinAdmin(Number(b.dataset.joinacc), 'approve'));
+    joinBox.querySelectorAll('[data-joinrej]').forEach(b => b.onclick = () => decideJoinAdmin(Number(b.dataset.joinrej), 'reject'));
+  }
 
   const plotOpts = state.plottings.map(p => `<option value="${p.id}">${esc(p.nama_rute)}</option>`).join('');
   const prevAdd = $('kAddPlot').value;
@@ -1047,7 +1116,9 @@ function renderKoor() {
   const poolAvailInfo = getAvailableSisa(pool);
   const reqBox = $('reqList');
   if (!pendingReqs.length) {
-    reqBox.innerHTML = `<div class="muted">Tidak ada pengajuan tujuan baru yang menunggu ACC.</div>`;
+    reqBox.innerHTML = pendingJoins.length
+      ? ''
+      : `<div class="muted">Tidak ada pengajuan tujuan baru maupun permintaan gabung yang menunggu ACC.</div>`;
   } else {
     reqBox.innerHTML = pendingReqs.map(r => {
       const pName = state.plottings.find(p => p.id === r.plotting_id)?.nama_rute || '-';
@@ -1176,6 +1247,7 @@ function renderKoor() {
         <td>
           <div class="row-actions">
             <button class="btn btn-ghost btn-sm" data-editplot="${p.id}" type="button">Edit</button>
+            ${p.status === 'dalam_pengiriman' ? `<button class="btn btn-primary btn-sm" data-editteam="${p.id}" type="button">Atur Tim</button>` : ''}
             ${p.status === 'dalam_pengiriman' ? `<button class="btn btn-warn btn-sm" data-release="${p.id}" type="button">Lepas Paksa</button>` : ''}
             <button class="btn btn-danger btn-sm" data-delplot="${p.id}" type="button">Hapus</button>
           </div>
@@ -1184,6 +1256,7 @@ function renderKoor() {
     `;
   }).join('');
   $('kPlotsBody').querySelectorAll('[data-editplot]').forEach(b => b.onclick = () => openEditPlot(Number(b.dataset.editplot)));
+  $('kPlotsBody').querySelectorAll('[data-editteam]').forEach(b => b.onclick = () => openEditTeam(Number(b.dataset.editteam)));
   $('kPlotsBody').querySelectorAll('[data-release]').forEach(b => b.onclick = () => forceRelease(Number(b.dataset.release)));
   $('kPlotsBody').querySelectorAll('[data-delplot]').forEach(b => b.onclick = () => deletePlot(Number(b.dataset.delplot)));
 
@@ -1218,6 +1291,65 @@ function renderKoor() {
       </tr>
     `;
   }).join('');
+}
+
+async function decideJoinAdmin(id, decision) {
+  if (decision === 'reject' && !confirm('Tolak permintaan gabung ini?')) return;
+  try {
+    await api('/api/admin/decide-join', 'POST', { id, decision }, true);
+    toast(decision === 'approve' ? 'Permintaan gabung di-ACC.' : 'Permintaan gabung ditolak.');
+    await loadState();
+  } catch (e) {
+    toast(e.message, 'err');
+  }
+}
+
+function openEditTeam(plotId) {
+  const p = state.plottings.find(x => x.id === plotId);
+  if (!p) return;
+  $('etPlotId').value = p.id;
+  $('etPlotName').innerHTML = `Rute: <b>${esc(p.nama_rute)}</b>`;
+  const opts = state.couriers.map(c => `<option value="${esc(c.nama)}">${esc(c.nama)}</option>`).join('');
+  $('etP1').innerHTML = `<option value="">-- Pilih Pengantar 1 --</option>` + opts;
+  $('etP2').innerHTML = `<option value="">-- Tidak ada --</option>` + opts;
+  $('etP3').innerHTML = `<option value="">-- Tidak ada --</option>` + opts;
+  $('etP1').value = p.petugas || '';
+  $('etP2').value = p.petugas_2 || '';
+  $('etP3').value = p.petugas_3 || '';
+  $('etKendaraan').value = norm(p.kendaraan).includes('mobil') ? 'Mobil' : 'Motor';
+
+  const hs = p.helpers || [];
+  const wrap = $('etHelpersWrap');
+  const list = $('etHelpersList');
+  if (!hs.length) {
+    wrap.classList.remove('hidden');
+    list.innerHTML = `<div class="muted">Belum ada anggota gabung di rute ini.</div>`;
+  } else {
+    wrap.classList.remove('hidden');
+    list.innerHTML = hs.map(h => `
+      <div class="plot-item" style="flex-direction:row;align-items:center;justify-content:space-between;padding:8px 10px;">
+        <div>
+          <div style="font-weight:700;font-size:13px;">${esc(h.actor_names || '-')}</div>
+          <div class="muted">${esc(h.kendaraan || '-')}</div>
+        </div>
+        <button class="btn btn-danger btn-sm" type="button" data-rmhelper="${h.id}">Keluarkan</button>
+      </div>
+    `).join('');
+    list.querySelectorAll('[data-rmhelper]').forEach(b => b.onclick = () => removeJoinAdmin(Number(b.dataset.rmhelper), plotId));
+  }
+  $('editTeamModal').classList.remove('hidden');
+}
+
+async function removeJoinAdmin(joinId, plotId) {
+  if (!confirm('Keluarkan anggota gabung ini dari rute?')) return;
+  try {
+    await api('/api/admin/remove-join', 'POST', { id: joinId }, true);
+    toast('Anggota gabung dikeluarkan.');
+    await loadState();
+    openEditTeam(plotId);
+  } catch (e) {
+    toast(e.message, 'err');
+  }
 }
 
 function findDuplicate(name, plotId) {
@@ -1269,11 +1401,11 @@ function openPickedModal(id) {
   $('pickedModal').classList.remove('hidden');
 }
 
-async function approveReq(id) {
+async function approveReq(id, force = false) {
   const chk = document.querySelector(`[data-acc-sisa="${id}"]`);
   const potongSisa = chk ? chk.checked : false;
   try {
-    const res = await api('/api/admin/approve-request', 'POST', { id, potong_sisa: potongSisa }, true);
+    const res = await api('/api/admin/approve-request', 'POST', { id, potong_sisa: potongSisa, force }, true);
     if (res.transferred) {
       toast('Pengajuan di-ACC: tujuan berhasil dipindahkan dari plotingan asal (total tetap 1.500).');
     } else if (res.deducted) {
@@ -1282,7 +1414,15 @@ async function approveReq(id) {
       toast('Pengajuan di-ACC dan langsung masuk ke rute pengantar.');
     }
     await loadState();
-  } catch (e) { toast(e.message, 'err'); }
+  } catch (e) {
+    if (!force && e.status === 409 && e.data?.duplicate) {
+      if (confirm(`${e.message}\n\nTetap ACC & tambahkan tujuan ini?`)) {
+        await approveReq(id, true);
+      }
+      return;
+    }
+    toast(e.message, 'err');
+  }
 }
 
 async function rejectReq(id) {
@@ -1493,7 +1633,7 @@ $('kAddJml').oninput = updateAddSisaUI;
 $('kSearchItem').oninput = renderKoor;
 $('kFilterPlot').onchange = renderKoor;
 
-$('btnKAddItem').onclick = async () => {
+async function submitKAddItem(force = false) {
   try {
     const res = await api('/api/admin/add-item', 'POST', {
       plotting_id: Number($('kAddPlot').value),
@@ -1503,7 +1643,8 @@ $('btnKAddItem').onclick = async () => {
       no_wa: $('kAddWa').value,
       jumlah: Number($('kAddJml').value || 1),
       catatan: $('kAddCatatan').value,
-      potong_sisa: $('kAddPotongSisa').checked
+      potong_sisa: $('kAddPotongSisa').checked,
+      force
     }, true);
     $('kAddNama').value = ''; $('kAddArea').value = ''; $('kAddWa').value = ''; $('kAddCatatan').value = ''; $('kAddJml').value = '1';
     $('kDupWarn').classList.add('hidden');
@@ -1513,7 +1654,37 @@ $('btnKAddItem').onclick = async () => {
       toast('Tujuan berhasil ditambahkan.');
     }
     await loadState();
-  } catch (e) { toast(e.message, 'err'); }
+  } catch (e) {
+    if (!force && e.status === 409 && e.data?.duplicate) {
+      if (confirm(`${e.message}\n\nTetap tambah tujuan ini?`)) {
+        await submitKAddItem(true);
+      }
+      return;
+    }
+    toast(e.message, 'err');
+  }
+}
+
+$('btnKAddItem').onclick = () => submitKAddItem(false);
+
+$('btnEtCancel').onclick = () => $('editTeamModal').classList.add('hidden');
+$('btnEtSave').onclick = async () => {
+  const petugas = $('etP1').value.trim();
+  if (!petugas) return toast('Pengantar 1 wajib dipilih.', 'err');
+  try {
+    await api('/api/admin/update-route-team', 'POST', {
+      plotting_id: Number($('etPlotId').value),
+      petugas,
+      petugas_2: $('etP2').value.trim(),
+      petugas_3: $('etP3').value.trim(),
+      kendaraan: $('etKendaraan').value
+    }, true);
+    $('editTeamModal').classList.add('hidden');
+    toast('Tim rute berhasil diperbarui.');
+    await loadState();
+  } catch (e) {
+    toast(e.message, 'err');
+  }
 };
 
 $('btnKCreatePlot').onclick = async () => {
@@ -1642,7 +1813,7 @@ $('btnPkSave').onclick = async () => {
 let santriCat = 'santri_putra';
 const santriCache = {};
 const santriSisaInfoCache = {};
-const SANTRI_LABEL_MAP = { santri_putra: 'Santri Putra', santri_putri: 'Santri Putri', smp: 'SMP', po: 'Pre-Order (PO)', sisa_bebas: 'Sisa Bebas' };
+const SANTRI_LABEL_MAP = { santri_putra: 'Santri Putra', santri_putri: 'Santri Putri', smp: 'SMP', po: 'Order', sisa_bebas: 'Sisa Bebas' };
 const santriLabel = (cat) => SANTRI_LABEL_MAP[cat] || cat;
 const isSantriCatKoor = (cat) => cat === 'santri_putra' || cat === 'santri_putri' || cat === 'smp';
 
@@ -1671,7 +1842,7 @@ function renderSisaInfoBar(si) {
     bar.classList.add('hidden');
     return;
   }
-  bar.innerHTML = `Kuota Pool <b>Pre-Order</b>: <b>${Number(info.pool_total || 0)} pcs</b> • Terpakai PO: <b>${Number(info.po_total || 0)}</b> • Terpakai Sisa Bebas: <b>${Number(info.sisa_used || 0)}</b> • Tersisa: <b>${Number(info.remaining || 0)} pcs</b>`;
+  bar.innerHTML = `Kuota Pool <b>Pre-Order</b>: <b>${Number(info.pool_total || 0)} pcs</b> • Terpakai Order: <b>${Number(info.po_total || 0)}</b> • Terpakai Sisa Bebas: <b>${Number(info.sisa_used || 0)}</b> • Tersisa: <b>${Number(info.remaining || 0)} pcs</b>`;
   bar.classList.remove('hidden');
 }
 
@@ -1989,7 +2160,7 @@ const KLOG_CAT_MAP = {
   santri_putra: 'Santri Putra',
   santri_putri: 'Santri Putri',
   smp: 'SMP',
-  po: 'PO',
+  po: 'Order',
   sisa_bebas: 'Sisa Bebas'
 };
 const KLOG_AKSI_MAP = {
