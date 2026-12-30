@@ -223,6 +223,8 @@
           <input id="inSearch" placeholder="Cari nama, kamar, kelas, atau kode pesanan..." />
           <select id="selKelompok"><option value="">Semua Kamar / Kelompok</option></select>
         </div>
+        <label for="inPengambil" style="margin-top:8px;">Diambil oleh / titip ke siapa (opsional)</label>
+        <input id="inPengambil" placeholder="Kosongkan jika diambil sendiri (otomatis direset setelah klik Ambil)" />
         <div class="meta" id="resultCount" style="margin-top:6px;"></div>
       </div>
 
@@ -288,7 +290,7 @@
         </div>
         <div>
           <label for="fJumlah">Jumlah (pcs)</label>
-          <input id="fJumlah" type="number" min="1" value="3" />
+          <input id="fJumlah" type="number" min="0" value="3" />
         </div>
       </div>
       <div id="fPayWrap">
@@ -331,10 +333,14 @@
       <input id="impFile" type="file" accept=".csv,.txt,text/csv,text/plain" />
       <label for="impText">Atau Tempel Langsung dari Excel / Google Sheets</label>
       <textarea id="impText" rows="7" placeholder="Ahmad Fauzi,Al-Falah 2,3,Lunas,&#10;Muhammad Raka,Al-Hidayah 1,,Belum Lunas,&#10;Budi Santoso,8A,3,cod,Bayar di loket"></textarea>
+      <label style="display:flex; align-items:flex-start; gap:8px; margin-top:10px; cursor:pointer; color:var(--ink);">
+        <input id="impUpdateExisting" type="checkbox" style="width:auto; margin-top:2px;" />
+        <span>Perbarui data lama jika nama cocok (tidak menumpuk &amp; tidak menghapus centang Diambil)</span>
+      </label>
       <div class="hint-box">
         Urutan kolom (baris judul opsional, pemisah <code>,</code> / <code>;</code> / Tab):<br />
         <code>nama, kamar_kelas, jumlah, status_bayar, catatan</code><br />
-        Data ganda <code>(nama + kamar/kelas)</code> otomatis dilewati saat impor.
+        Nilai jumlah <code>0</code> diperbolehkan. Jika kotak perbarui tidak dicentang, data ganda <code>(nama + kamar/kelas)</code> otomatis dilewati.
       </div>
       <div style="display:flex; gap:8px; margin-top:14px;">
         <button id="btnSaveImport" class="btn btn-primary" style="flex:1;" type="button">Import Sekarang</button>
@@ -358,6 +364,8 @@
       <div id="partialDesc" class="meta" style="margin-bottom:8px;"></div>
       <label for="pQty">Jumlah yang diambil sekarang (pcs)</label>
       <input id="pQty" type="number" min="1" value="1" />
+      <label for="pPengambil">Diambil oleh (opsional)</label>
+      <input id="pPengambil" placeholder="Kosongkan jika diambil sendiri" />
       <div style="display:flex; gap:8px; margin-top:14px;">
         <button id="btnSavePartial" class="btn btn-warn" style="flex:1;" type="button">Catat Pengambilan</button>
       </div>
@@ -729,28 +737,36 @@
       $('listWrap').innerHTML = html;
     }
 
-    async function callMark(item, action, qtyAdd = 0) {
+    async function callMark(item, action, qtyAdd = 0, pengambil = '') {
       const expectedQty = Number(item.qty_diambil) || 0;
+      const pengambilClean = String(pengambil || '').trim();
       state.busyId = item.id;
       renderAll();
       try {
+        const body = {
+          id: item.id,
+          action,
+          qty_add: qtyAdd,
+          expected_qty_diambil: expectedQty,
+          petugas: state.petugas
+        };
+        if (action !== 'batal' && pengambilClean) body.pengambil = pengambilClean;
+
         const data = await api('/api/pickups/mark', {
           method: 'POST',
-          body: JSON.stringify({
-            id: item.id,
-            action,
-            qty_add: qtyAdd,
-            expected_qty_diambil: expectedQty,
-            petugas: state.petugas
-          })
+          body: JSON.stringify(body)
         });
         updateItemInCache(state.cat, data.item);
         if (data.sisa_info) state.sisaInfo = data.sisa_info;
+        if (action !== 'batal' && pengambilClean) {
+          if ($('inPengambil')) $('inPengambil').value = '';
+          if ($('pPengambil')) $('pPengambil').value = '';
+        }
         const unpaidNote = (action !== 'batal' && item.payment_status === 'belum_lunas') ? ' (Peringatan: Belum Lunas)' : '';
         const msg = action === 'ambil'
-          ? ('Ditandai diambil: ' + item.nama + unpaidNote)
+          ? ('Ditandai diambil: ' + item.nama + (pengambilClean ? ' (oleh ' + pengambilClean + ')' : '') + unpaidNote)
           : action === 'sebagian'
-            ? (`Diambil +${qtyAdd} pcs untuk ${item.nama}${unpaidNote}`)
+            ? (`Diambil +${qtyAdd} pcs untuk ${item.nama}${pengambilClean ? ' (oleh ' + pengambilClean + ')' : ''}${unpaidNote}`)
             : ('Status dibatalkan: ' + item.nama);
         showToast(msg, unpaidNote ? 'warn' : 'ok');
       } catch (e) {
@@ -891,7 +907,8 @@
         if (item.payment_status === 'belum_lunas') {
           if (!confirm('Status pesanan "' + item.nama + '" masih Belum Lunas. Yakin tetap diserahkan?')) return;
         }
-        return callMark(item, 'ambil');
+        const pengambil = $('inPengambil') ? $('inPengambil').value.trim() : '';
+        return callMark(item, 'ambil', 0, pengambil);
       }
       if (act === 'sebagian') {
         if (item.payment_status === 'belum_lunas') {
@@ -903,6 +920,7 @@
         $('partialDesc').textContent = `${item.nama} — Total ${qtyOf(item)} pcs, sudah diambil ${item.qty_diambil || 0} pcs, sisa ${rem} pcs.`;
         $('pQty').value = '1';
         $('pQty').max = String(rem);
+        $('pPengambil').value = $('inPengambil') ? $('inPengambil').value.trim() : '';
         $('modalPartial').classList.remove('hidden');
         return;
       }
@@ -942,7 +960,8 @@
       const kategori = $('fKat').value;
       const nama = $('fNama').value.trim();
       const kelompok = $('fKelompok').value.trim();
-      const jumlah = Math.max(1, Number($('fJumlah').value) || 1);
+      const rawJumlah = $('fJumlah').value;
+      const jumlah = rawJumlah === '' ? 0 : Math.max(0, Math.floor(Number(rawJumlah) || 0));
       const payment_status = (isSantriCat(kategori) || ['po', 'sisa_bebas'].includes(kategori)) ? $('fPay').value : 'lunas';
       const catatan = $('fCatatan').value.trim();
       const override = $('fOverride').checked;
@@ -995,6 +1014,7 @@
       $('impKat').value = defaultFormCat();
       $('impFile').value = '';
       $('impText').value = '';
+      $('impUpdateExisting').checked = false;
       updateImportHint();
       $('modalImport').classList.remove('hidden');
     });
@@ -1009,20 +1029,22 @@
     $('btnSaveImport').addEventListener('click', async () => {
       const kategori = $('impKat').value;
       const text = $('impText').value.trim();
+      const update_existing = $('impUpdateExisting').checked;
       if (!text) return showToast('Upload file CSV atau tempel datanya dulu.', 'warn');
       $('btnSaveImport').disabled = true;
       try {
         const data = await api('/api/pickups/import-csv', {
           method: 'POST',
-          body: JSON.stringify({ kategori, text, petugas: state.petugas })
+          body: JSON.stringify({ kategori, text, update_existing, petugas: state.petugas })
         });
         if (data.sisa_info) state.sisaInfo = data.sisa_info;
         delete state.cache[kategori];
         state.cat = kategori;
         $('modalImport').classList.add('hidden');
+        const updTxt = data.updated > 0 ? `, ${data.updated} diperbarui` : '';
         const skipTxt = data.skipped_duplicates > 0 ? ` (${data.skipped_duplicates} duplikat dilewati)` : '';
         const warnTxt = data.quota_warning ? ` • ${data.quota_warning}` : '';
-        showToast(`Berhasil impor ${data.imported} data ke ${CAT_LABELS[kategori]}${skipTxt}.${warnTxt}`, data.quota_warning ? 'warn' : 'ok');
+        showToast(`Berhasil impor ${data.imported} data baru${updTxt} ke ${CAT_LABELS[kategori]}${skipTxt}.${warnTxt}`, data.quota_warning ? 'warn' : 'ok');
         await loadCategory(kategori, true);
       } catch (e) {
         showToast(e.message, 'err');
@@ -1059,8 +1081,9 @@
       const rem = Math.max(0, qtyOf(item) - (Number(item.qty_diambil) || 0));
       const qty = Math.floor(Number($('pQty').value) || 0);
       if (qty < 1 || qty > rem) return showToast('Masukkan jumlah antara 1 sampai ' + rem, 'warn');
+      const pengambil = $('pPengambil').value.trim();
       $('modalPartial').classList.add('hidden');
-      await callMark(item, 'sebagian', qty);
+      await callMark(item, 'sebagian', qty, pengambil);
     });
 
     // Init
