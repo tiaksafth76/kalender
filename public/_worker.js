@@ -35,6 +35,62 @@ function norm(s) {
   return String(s || '').trim().toLowerCase();
 }
 
+function safeJsonParse(raw, fallback) {
+  try {
+    const parsed = JSON.parse(String(raw || ''));
+    return parsed && typeof parsed === 'object' ? parsed : fallback;
+  } catch {
+    return fallback;
+  }
+}
+
+async function getSettingJson(env, key, fallback = {}) {
+  const row = await env.DB.prepare(`SELECT value FROM settings WHERE key = ?`).bind(key).first();
+  return safeJsonParse(row?.value, fallback);
+}
+
+async function setSettingValue(env, key, value) {
+  await env.DB.prepare(
+    `INSERT INTO settings (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value`
+  ).bind(key, String(value)).run();
+}
+
+async function getSettingsMap(env) {
+  const rows = (await env.DB.prepare(`SELECT key, value FROM settings`).all()).results || [];
+  const settings = {
+    tarif_motor_dekat: '15000',
+    tarif_motor_sedang: '20000',
+    tarif_motor_jauh: '35000',
+    tarif_motor: '20000',
+    tarif_mobil: '50000',
+    tarif_ikut: '0',
+    plot_tarif_map: '{}',
+    order_meta_map: '{}'
+  };
+  for (const r of rows) settings[r.key] = r.value;
+  return settings;
+}
+
+function computeMotorTarifByZone(settings, zona) {
+  const z = norm(zona);
+  if (z === 'dekat') return Math.max(0, Number(settings.tarif_motor_dekat || 15000));
+  if (z === 'jauh') return Math.max(0, Number(settings.tarif_motor_jauh || 35000));
+  return Math.max(0, Number(settings.tarif_motor_sedang || settings.tarif_motor || 20000));
+}
+
+function computePlotTarif(settings, plotTarifMap, plotId, kendaraan) {
+  const kn = norm(kendaraan);
+  const cfg = plotTarifMap[String(plotId)] || {};
+  if (cfg.void) return 0;
+  if (cfg.custom !== undefined && cfg.custom !== null && String(cfg.custom).trim() !== '') {
+    const c = Number(cfg.custom);
+    if (Number.isFinite(c) && c >= 0) return Math.floor(c);
+  }
+  if (kn.includes('mobil')) return Math.max(0, Number(settings.tarif_mobil || 50000));
+  if (kn.includes('motor')) return computeMotorTarifByZone(settings, cfg.zona || 'sedang');
+  return Math.max(0, Number(settings.tarif_ikut || 0));
+}
+
 function isSisaPoolItem(item) {
   if (!item) return false;
   return norm(item.nama) === 'pre-order' || norm(item.area).includes('sisa');
@@ -51,6 +107,14 @@ function appendDeliveredByNote(existingNote, teamLabel) {
   if (!base) return add;
   if (norm(base).includes(norm(add))) return base;
   return `${base} • ${add}`;
+}
+
+function appendPengambilNote(existingNote, pengambil) {
+  const p = String(pengambil || '').trim();
+  if (!p) return String(existingNote || '').trim();
+  const base = String(existingNote || '').trim().replace(/\s*•?\s*\[Diambil oleh:[^\]]*\]/gi, '').trim();
+  const tag = `[Diambil oleh: ${p}]`;
+  return base ? `${base} • ${tag}` : tag;
 }
 
 function isAdmin(req, env) {
@@ -356,7 +420,8 @@ async function syncPoSisaToItems(env) {
               COALESCE(SUM(jumlah), 0) AS total_qty,
               COALESCE(SUM(qty_diambil), 0) AS diambil_qty
        FROM pickup_entries
-       WHERE kategori IN ('po', 'sisa_bebas')`
+       WHERE kategori IN ('po', 'sisa_bebas')
+         AND COALESCE(source, '') != 'pindahan_santri'`
     ).first();
 
     const parent = await env.DB.prepare(
@@ -435,15 +500,15 @@ async function getLoketPendingWarning(env, item) {
   if (!item || Number(item.parent_item_id || 0) !== 0) return '';
   try {
     const n = norm(item.nama);
-    let cats = null;
-    if (n === 'santri') cats = `('santri_putra', 'santri_putri')`;
-    else if (n === 'smp') cats = `('smp')`;
-    else if (isSisaPoolItem(item)) cats = `('po', 'sisa_bebas')`;
-    if (!cats) return '';
+    let whereSql = '';
+    if (n === 'santri') whereSql = `kategori IN ('santri_putra', 'santri_putri')`;
+    else if (n === 'smp') whereSql = `kategori = 'smp'`;
+    else if (isSisaPoolItem(item)) whereSql = `kategori IN ('po', 'sisa_bebas') AND COALESCE(source, '') != 'pindahan_santri'`;
+    if (!whereSql) return '';
     const row = await env.DB.prepare(
       `SELECT COALESCE(SUM(MAX(0, jumlah - COALESCE(qty_diambil, 0))), 0) AS belum_qty
        FROM pickup_entries
-       WHERE kategori IN ${cats}`
+       WHERE ${whereSql}`
     ).first();
     const belumQty = Number(row?.belum_qty || 0);
     if (belumQty > 0) {
@@ -473,7 +538,8 @@ async function getLoketReservedPoSisa(env) {
     const row = await env.DB.prepare(
       `SELECT COALESCE(SUM(MAX(0, jumlah - COALESCE(qty_diambil, 0))), 0) AS total
        FROM pickup_entries
-       WHERE kategori IN ('po', 'sisa_bebas')`
+       WHERE kategori IN ('po', 'sisa_bebas')
+         AND COALESCE(source, '') != 'pindahan_santri'`
     ).first();
     return Number(row?.total || 0);
   } catch {
@@ -493,8 +559,17 @@ async function getSisaPoolInfo(env) {
        ))
      )`
   ).first();
-  const poRow = await env.DB.prepare(`SELECT COALESCE(SUM(jumlah), 0) AS total FROM pickup_entries WHERE kategori = 'po'`).first();
+  const poRow = await env.DB.prepare(
+    `SELECT COALESCE(SUM(jumlah), 0) AS total
+     FROM pickup_entries
+     WHERE kategori = 'po' AND COALESCE(source, '') != 'pindahan_santri'`
+  ).first();
   const sisaRow = await env.DB.prepare(`SELECT COALESCE(SUM(jumlah), 0) AS total FROM pickup_entries WHERE kategori = 'sisa_bebas'`).first();
+  const pindahanRow = await env.DB.prepare(
+    `SELECT COALESCE(SUM(jumlah), 0) AS total
+     FROM pickup_entries
+     WHERE kategori = 'po' AND COALESCE(source, '') = 'pindahan_santri'`
+  ).first();
   const poolTotal = Number(poolRow?.total || 0);
   const poTotal = Number(poRow?.total || 0);
   const sisaUsed = Number(sisaRow?.total || 0);
@@ -502,6 +577,7 @@ async function getSisaPoolInfo(env) {
     pool_total: poolTotal,
     po_total: poTotal,
     sisa_used: sisaUsed,
+    pindahan_santri_qty: Number(pindahanRow?.total || 0),
     remaining: Math.max(0, poolTotal - poTotal - sisaUsed)
   };
 }
@@ -761,9 +837,9 @@ export default {
         const actors = actorsRaw.split(',').map(s => s.trim()).filter(Boolean);
         const adminOk = isAdmin(req, env);
 
-        const settingsRows = await env.DB.prepare(`SELECT key, value FROM settings`).all();
-        const settings = { tarif_motor: '20000', tarif_mobil: '50000', tarif_ikut: '0' };
-        for (const r of (settingsRows.results || [])) settings[r.key] = r.value;
+        const settings = await getSettingsMap(env);
+        const plotTarifMap = safeJsonParse(settings.plot_tarif_map, {});
+        const orderMetaMap = safeJsonParse(settings.order_meta_map, {});
 
         const couriersRes = await env.DB.prepare(
           `SELECT id, nama, allow_multi, created_at FROM couriers ORDER BY nama COLLATE NOCASE ASC`
@@ -862,6 +938,7 @@ export default {
           return {
             ...safe,
             pj_rekomendasi: safe.pj_rekomendasi || '',
+            tarif_cfg: plotTarifMap[String(p.id)] || null,
             is_lead: isLead,
             is_helper: isHelper,
             is_mine: isLead || isHelper,
@@ -943,6 +1020,8 @@ export default {
           ok: true,
           server_time_wib: nowWIB(),
           settings,
+          plot_tarif_map: plotTarifMap,
+          order_meta_map: orderMetaMap,
           couriers: couriersRes.results || [],
           plottings,
           items: allItems,
@@ -1000,10 +1079,9 @@ export default {
           }
         }
 
-        const sRows = await env.DB.prepare(`SELECT key, value FROM settings`).all();
-        const sMap = {};
-        for (const r of (sRows.results || [])) sMap[r.key] = Number(r.value || 0);
-        const tarif = kn.includes('motor') ? (sMap.tarif_motor || 0) : (sMap.tarif_mobil || 0);
+        const settings = await getSettingsMap(env);
+        const plotTarifMap = safeJsonParse(settings.plot_tarif_map, {});
+        const tarif = computePlotTarif(settings, plotTarifMap, plotId, kendaraan);
 
         const ts = nowWIB();
         await env.DB.prepare(
@@ -1015,7 +1093,7 @@ export default {
            WHERE id = ?`
         ).bind(actors[0] || '', actors[1] || '', actors[2] || '', kendaraan, tarif, ts, deviceToken, plotId).run();
 
-        return json({ ok: true, plotting_id: plotId, waktu_ambil: ts });
+        return json({ ok: true, plotting_id: plotId, waktu_ambil: ts, tarif_snapshot: tarif });
       }
 
       // POST /api/request-join
@@ -1480,7 +1558,8 @@ export default {
              FROM pickup_entries WHERE kategori = ? ORDER BY status ASC, kelompok ASC, nama ASC`
           ).bind(kategori).all();
           const sisaInfo = (kategori === 'po' || kategori === 'sisa_bebas') ? await getSisaPoolInfo(env) : null;
-          return json({ ok: true, role: auth.role, items: res.results || [], sisa_info: sisaInfo });
+          const orderMetaMap = kategori === 'po' ? await getSettingJson(env, 'order_meta_map', {}) : null;
+          return json({ ok: true, role: auth.role, items: res.results || [], sisa_info: sisaInfo, order_meta_map: orderMetaMap });
         }
 
         if (req.method === 'GET' && path === '/api/pickups/logs') {
@@ -1496,7 +1575,10 @@ export default {
           const wheres = [];
           const binds = [];
           if (auth.role !== 'admin') wheres.push(`aksi NOT IN ('hapus', 'hapus_massal', 'import_csv')`);
-          if (kategori && PICKUP_CATEGORIES.has(kategori)) { wheres.push('kategori = ?'); binds.push(kategori); }
+          if (kategori && (PICKUP_CATEGORIES.has(kategori) || kategori === 'transport' || kategori === 'items' || kategori === 'sistem')) {
+            wheres.push('kategori = ?');
+            binds.push(kategori);
+          }
           if (petugas) { wheres.push('LOWER(TRIM(petugas)) = ?'); binds.push(norm(petugas)); }
           if (aksi) { wheres.push('aksi = ?'); binds.push(aksi); }
           if (tanggal && /^\d{4}-\d{2}-\d{2}$/.test(tanggal)) { wheres.push('waktu_wib LIKE ?'); binds.push(tanggal + '%'); }
@@ -1517,6 +1599,7 @@ export default {
           const action = String(body.action || '');
           const rawPetugas = String(body.petugas || '').trim();
           const petugas = rawPetugas || (auth.role === 'admin' ? 'Koordinator' : 'Loket');
+          const pengambil = String(body.pengambil || '').trim();
           const hasExpected = body.expected_qty_diambil !== undefined && body.expected_qty_diambil !== null && String(body.expected_qty_diambil).trim() !== '';
           const expectedQty = hasExpected ? Number(body.expected_qty_diambil) : NaN;
           const qtyAdd = Math.max(0, Math.floor(Number(body.qty_add) || 0));
@@ -1554,14 +1637,26 @@ export default {
           let nextStatus = cur.status;
           let nextBy = petugas;
           let nextAt = now;
+          let nextCatatan = String(cur.catatan || '');
 
-          if (action === 'ambil') { nextQty = jumlah; nextStatus = 'diambil'; }
-          else if (action === 'sebagian') { nextQty = Math.min(jumlah, curQty + qtyAdd); nextStatus = nextQty >= jumlah ? 'diambil' : 'sebagian'; }
-          else { nextQty = 0; nextStatus = 'belum'; nextBy = ''; nextAt = null; }
+          if (action === 'ambil') {
+            nextQty = jumlah;
+            nextStatus = 'diambil';
+            if (pengambil) nextCatatan = appendPengambilNote(nextCatatan, pengambil);
+          } else if (action === 'sebagian') {
+            nextQty = Math.min(jumlah, curQty + qtyAdd);
+            nextStatus = nextQty >= jumlah ? 'diambil' : 'sebagian';
+            if (pengambil) nextCatatan = appendPengambilNote(nextCatatan, pengambil);
+          } else {
+            nextQty = 0;
+            nextStatus = 'belum';
+            nextBy = '';
+            nextAt = null;
+          }
 
           const upd = await env.DB.prepare(
-            `UPDATE pickup_entries SET qty_diambil = ?, status = ?, diambil_oleh = ?, diambil_at = ?, updated_at = ? WHERE id = ? AND qty_diambil = ?`
-          ).bind(nextQty, nextStatus, nextBy, nextAt, now, id, curQty).run();
+            `UPDATE pickup_entries SET qty_diambil = ?, status = ?, diambil_oleh = ?, diambil_at = ?, catatan = ?, updated_at = ? WHERE id = ? AND qty_diambil = ?`
+          ).bind(nextQty, nextStatus, nextBy, nextAt, nextCatatan, now, id, curQty).run();
 
           if (!upd.meta?.changes) {
             const latest = await env.DB.prepare(`SELECT * FROM pickup_entries WHERE id = ?`).bind(id).first();
@@ -1578,7 +1673,9 @@ export default {
             kelompok: item?.kelompok || cur.kelompok,
             qty: logQty,
             payment_status: item?.payment_status || cur.payment_status || '',
-            catatan: action === 'batal' ? `Batal (sebelumnya oleh ${cur.diambil_oleh || '-'})` : (item?.catatan || ''),
+            catatan: action === 'batal'
+              ? `Batal (sebelumnya oleh ${cur.diambil_oleh || '-'})`
+              : (pengambil ? `Diambil oleh: ${pengambil}${cur.catatan ? ' • ' + cur.catatan : ''}` : (item?.catatan || '')),
             petugas,
             role: auth.role
           });
@@ -1594,7 +1691,8 @@ export default {
           const kelompok = String(body.kelompok || '').trim();
           const defaultQty = isSantriOrSmpCat(kategori) ? 3 : 1;
           const jumlahRaw = body.jumlah === undefined || body.jumlah === null || String(body.jumlah).trim() === '' ? '' : String(body.jumlah).trim();
-          const jumlah = jumlahRaw === '' ? defaultQty : Math.max(1, Math.floor(Number(jumlahRaw) || defaultQty));
+          const parsedNum = Number(jumlahRaw);
+          const jumlah = jumlahRaw === '' ? defaultQty : Math.max(0, Number.isFinite(parsedNum) ? Math.floor(parsedNum) : defaultQty);
           const defaultPay = isSantriOrSmpCat(kategori) ? 'belum_lunas' : 'lunas';
           const paymentStatus = ['lunas', 'belum_lunas', 'cod'].includes(body.payment_status) ? body.payment_status : defaultPay;
           const catatan = String(body.catatan || '').trim();
@@ -1603,7 +1701,7 @@ export default {
 
           if (!PICKUP_CATEGORIES.has(kategori) || !nama) return json({ ok: false, error: 'Kategori dan nama wajib diisi.' }, 400);
 
-          if ((kategori === 'sisa_bebas' || kategori === 'po') && !allowOverride) {
+          if ((kategori === 'sisa_bebas' || kategori === 'po') && jumlah > 0 && !allowOverride) {
             const si = await getSisaPoolInfo(env);
             if (jumlah > si.remaining) {
               const label = kategori === 'po' ? 'Order' : 'Sisa Bebas';
@@ -1642,7 +1740,8 @@ export default {
           const id = Number(body.id) || 0;
           const nama = String(body.nama || '').trim();
           const kelompok = String(body.kelompok || '').trim();
-          const jumlah = Math.max(1, Math.floor(Number(body.jumlah) || 1));
+          const parsedNum = Number(body.jumlah);
+          const jumlah = Math.max(0, Number.isFinite(parsedNum) ? Math.floor(parsedNum) : 0);
           const paymentStatus = ['lunas', 'belum_lunas', 'cod'].includes(body.payment_status) ? body.payment_status : 'lunas';
           const catatan = String(body.catatan || '').trim();
           const allowOverride = Boolean(body.override);
@@ -1651,8 +1750,9 @@ export default {
           const cur = await env.DB.prepare(`SELECT * FROM pickup_entries WHERE id = ?`).bind(id).first();
           if (!cur) return json({ ok: false, error: 'Data tidak ditemukan.' }, 404);
 
+          const isPindahan = String(cur.source || '') === 'pindahan_santri';
           const delta = jumlah - Number(cur.jumlah || 0);
-          if ((cur.kategori === 'sisa_bebas' || cur.kategori === 'po') && delta > 0 && !allowOverride) {
+          if ((cur.kategori === 'sisa_bebas' || (cur.kategori === 'po' && !isPindahan)) && delta > 0 && !allowOverride) {
             const si = await getSisaPoolInfo(env);
             if (delta > si.remaining) {
               const label = cur.kategori === 'po' ? 'Order' : 'Sisa Bebas';
@@ -1669,6 +1769,7 @@ export default {
           ).bind(nama, kelompok, jumlah, nextQty, nextStatus, paymentStatus, catatan, now, id).run();
 
           const item = await env.DB.prepare(`SELECT * FROM pickup_entries WHERE id = ?`).bind(id).first();
+          const payChanged = cur.payment_status !== paymentStatus ? ` [Bayar: ${cur.payment_status} → ${paymentStatus}]` : '';
           await logPickupEvent(env, {
             entry_id: id,
             kategori: item?.kategori || '',
@@ -1677,13 +1778,205 @@ export default {
             kelompok,
             qty: jumlah,
             payment_status: paymentStatus,
-            catatan,
-            petugas: String(body.petugas || '').trim() || (auth.role === 'admin' ? 'Koordinator' : 'Loket'),
+            catatan: `${catatan}${payChanged}`.trim(),
+            petugas: String(body.petugas || '').trim() || 'Koordinator',
             role: auth.role
           });
           const santriSync = await syncPickupCategoryToItems(env, item?.kategori);
           const sisaInfo = (item?.kategori === 'po' || item?.kategori === 'sisa_bebas') ? await getSisaPoolInfo(env) : null;
           return json({ ok: true, item, sisa_info: sisaInfo, santri_sync: santriSync });
+        }
+
+        // BARU: Pindah Santri Mukim Lunas ke tab Order (tidak memotong kuota Web Order)
+        if (req.method === 'POST' && path === '/api/pickups/move-to-order') {
+          if (auth.role !== 'admin') return json({ ok: false, error: 'Khusus Koordinator.' }, 403);
+          const body = await req.json().catch(() => ({}));
+          const id = Number(body.id) || 0;
+          if (!id) return json({ ok: false, error: 'ID wajib diisi.' }, 400);
+
+          const cur = await env.DB.prepare(`SELECT * FROM pickup_entries WHERE id = ?`).bind(id).first();
+          if (!cur) return json({ ok: false, error: 'Data tidak ditemukan.' }, 404);
+          if (!isSantriCat(cur.kategori)) {
+            return json({ ok: false, error: 'Hanya data Santri Putra / Putri yang dapat dipindah ke Order lewat tombol ini.' }, 400);
+          }
+
+          const origCat = cur.kategori;
+          const now = new Date().toISOString();
+          const noteAdd = 'Pindahan Santri Mukim (Kirim Online)';
+          const nextNote = cur.catatan && norm(cur.catatan).includes(norm(noteAdd))
+            ? cur.catatan
+            : (cur.catatan ? `${cur.catatan} • ${noteAdd}` : noteAdd);
+
+          await env.DB.prepare(
+            `UPDATE pickup_entries
+             SET kategori = 'po', source = 'pindahan_santri', external_ref = ?, catatan = ?, updated_at = ?
+             WHERE id = ?`
+          ).bind(`orig:${origCat}`, nextNote, now, id).run();
+
+          const item = await env.DB.prepare(`SELECT * FROM pickup_entries WHERE id = ?`).bind(id).first();
+          await logPickupEvent(env, {
+            entry_id: id,
+            kategori: 'po',
+            aksi: 'ke_order',
+            nama: cur.nama,
+            kelompok: cur.kelompok,
+            qty: Number(cur.jumlah || 0),
+            payment_status: cur.payment_status || '',
+            catatan: `Dipindah dari ${origCat} (tidak dihitung kuota Order web baru)`,
+            petugas: String(body.petugas || '').trim() || 'Koordinator',
+            role: auth.role
+          });
+
+          const santriSync = await syncSantriToItems(env);
+          await syncPoSisaToItems(env);
+          const sisaInfo = await getSisaPoolInfo(env);
+          return json({ ok: true, item, orig_kategori: origCat, sisa_info: sisaInfo, santri_sync: santriSync });
+        }
+
+        // BARU: Kembalikan Pindahan Santri Mukim dari tab Order ke tab Santri asal
+        if (req.method === 'POST' && path === '/api/pickups/restore-to-santri') {
+          if (auth.role !== 'admin') return json({ ok: false, error: 'Khusus Koordinator.' }, 403);
+          const body = await req.json().catch(() => ({}));
+          const id = Number(body.id) || 0;
+          if (!id) return json({ ok: false, error: 'ID wajib diisi.' }, 400);
+
+          const cur = await env.DB.prepare(`SELECT * FROM pickup_entries WHERE id = ?`).bind(id).first();
+          if (!cur) return json({ ok: false, error: 'Data tidak ditemukan.' }, 404);
+          if (cur.kategori !== 'po' || String(cur.source || '') !== 'pindahan_santri') {
+            return json({ ok: false, error: 'Baris ini bukan pindahan dari Santri Mukim.' }, 400);
+          }
+
+          const ref = String(cur.external_ref || '');
+          const origCat = ref === 'orig:santri_putra' ? 'santri_putra' : 'santri_putri';
+          const now = new Date().toISOString();
+          const cleanedNote = String(cur.catatan || '').replace(/\s*•?\s*Pindahan Santri Mukim \(Kirim Online\)/gi, '').trim();
+
+          await env.DB.prepare(
+            `UPDATE pickup_entries
+             SET kategori = ?, source = 'lokal', external_ref = '', catatan = ?, updated_at = ?
+             WHERE id = ?`
+          ).bind(origCat, cleanedNote, now, id).run();
+
+          const item = await env.DB.prepare(`SELECT * FROM pickup_entries WHERE id = ?`).bind(id).first();
+          await logPickupEvent(env, {
+            entry_id: id,
+            kategori: origCat,
+            aksi: 'kembali_santri',
+            nama: cur.nama,
+            kelompok: cur.kelompok,
+            qty: Number(cur.jumlah || 0),
+            payment_status: cur.payment_status || '',
+            catatan: `Dikembalikan dari Order ke ${origCat}`,
+            petugas: String(body.petugas || '').trim() || 'Koordinator',
+            role: auth.role
+          });
+
+          const santriSync = await syncSantriToItems(env);
+          await syncPoSisaToItems(env);
+          const sisaInfo = await getSisaPoolInfo(env);
+          return json({ ok: true, item, restored_kategori: origCat, sisa_info: sisaInfo, santri_sync: santriSync });
+        }
+
+        // BARU: Status Verifikasi QRIS & Nomor Resi untuk Order (tanpa migrasi D1)
+        if (req.method === 'POST' && path === '/api/pickups/order-meta') {
+          const body = await req.json().catch(() => ({}));
+          const id = Number(body.id) || 0;
+          if (!id) return json({ ok: false, error: 'ID wajib diisi.' }, 400);
+
+          const cur = await env.DB.prepare(`SELECT * FROM pickup_entries WHERE id = ?`).bind(id).first();
+          if (!cur || cur.kategori !== 'po') return json({ ok: false, error: 'Data Order tidak ditemukan.' }, 404);
+
+          const metaMap = await getSettingJson(env, 'order_meta_map', {});
+          const prev = metaMap[String(id)] || {};
+          const next = { ...prev };
+          const petugas = String(body.petugas || '').trim() || (auth.role === 'admin' ? 'Koordinator' : 'Loket');
+          const ts = nowWIB();
+          const changes = [];
+
+          if (body.verified !== undefined) {
+            next.verified = Boolean(body.verified);
+            next.verified_at = next.verified ? ts : '';
+            changes.push(next.verified ? 'QRIS diverifikasi' : 'Verifikasi QRIS dibatalkan');
+          }
+          if (body.resi !== undefined) {
+            next.resi = String(body.resi || '').trim();
+            next.resi_at = next.resi ? ts : '';
+            changes.push(next.resi ? `Resi: ${next.resi}` : 'Resi dikosongkan');
+          }
+
+          metaMap[String(id)] = next;
+          await setSettingValue(env, 'order_meta_map', JSON.stringify(metaMap));
+
+          if (body.verified === true && cur.payment_status !== 'lunas') {
+            await env.DB.prepare(`UPDATE pickup_entries SET payment_status = 'lunas', updated_at = ? WHERE id = ?`)
+              .bind(new Date().toISOString(), id).run();
+          }
+
+          await logPickupEvent(env, {
+            entry_id: id,
+            kategori: 'po',
+            aksi: 'order_meta',
+            nama: cur.nama,
+            kelompok: cur.kelompok,
+            qty: Number(cur.jumlah || 0),
+            payment_status: body.verified === true ? 'lunas' : cur.payment_status,
+            catatan: changes.join(' • '),
+            petugas,
+            role: auth.role
+          });
+
+          const updatedItem = await env.DB.prepare(`SELECT * FROM pickup_entries WHERE id = ?`).bind(id).first();
+          return json({ ok: true, id, meta: next, item: updatedItem });
+        }
+
+        // BARU: Batalkan Order (mengembalikan stok tanpa menghapus riwayat)
+        if (req.method === 'POST' && path === '/api/pickups/cancel-order') {
+          if (auth.role !== 'admin') return json({ ok: false, error: 'Khusus Koordinator.' }, 403);
+          const body = await req.json().catch(() => ({}));
+          const id = Number(body.id) || 0;
+          const note = String(body.catatan || 'Dibatalkan admin').trim();
+          if (!id) return json({ ok: false, error: 'ID wajib diisi.' }, 400);
+
+          const cur = await env.DB.prepare(`SELECT * FROM pickup_entries WHERE id = ?`).bind(id).first();
+          if (!cur || cur.kategori !== 'po') return json({ ok: false, error: 'Data Order tidak ditemukan.' }, 404);
+
+          const oldQty = Number(cur.jumlah || 0);
+          const metaMap = await getSettingJson(env, 'order_meta_map', {});
+          const prev = metaMap[String(id)] || {};
+          metaMap[String(id)] = {
+            ...prev,
+            cancelled: true,
+            cancelled_at: nowWIB(),
+            cancel_note: note,
+            cancelled_qty: oldQty
+          };
+          await setSettingValue(env, 'order_meta_map', JSON.stringify(metaMap));
+
+          const cancelTag = `[BATAL: ${note}]`;
+          const nextNote = cur.catatan && norm(cur.catatan).includes('[batal:')
+            ? cur.catatan
+            : (cur.catatan ? `${cur.catatan} • ${cancelTag}` : cancelTag);
+
+          await env.DB.prepare(
+            `UPDATE pickup_entries SET jumlah = 0, qty_diambil = 0, status = 'belum', catatan = ?, updated_at = ? WHERE id = ?`
+          ).bind(nextNote, new Date().toISOString(), id).run();
+
+          await logPickupEvent(env, {
+            entry_id: id,
+            kategori: 'po',
+            aksi: 'batal_order',
+            nama: cur.nama,
+            kelompok: cur.kelompok,
+            qty: -oldQty,
+            payment_status: cur.payment_status || '',
+            catatan: `Order dibatalkan (${oldQty} pcs kembali ke stok). ${note}`,
+            petugas: String(body.petugas || '').trim() || 'Koordinator',
+            role: auth.role
+          });
+
+          await syncPoSisaToItems(env);
+          const sisaInfo = await getSisaPoolInfo(env);
+          return json({ ok: true, id, restored_qty: oldQty, meta: metaMap[String(id)], sisa_info: sisaInfo });
         }
 
         if (req.method === 'POST' && path === '/api/pickups/delete') {
@@ -1717,12 +2010,18 @@ export default {
           const body = await req.json().catch(() => ({}));
           const kategori = String(body.kategori || '').trim();
           const raw = String(body.text || '').trim();
+          const updateExisting = Boolean(body.update_existing);
 
           if (!PICKUP_CATEGORIES.has(kategori)) return json({ ok: false, error: 'Kategori tidak valid.' }, 400);
           if (!raw) return json({ ok: false, error: 'Data CSV kosong.' }, 400);
 
-          const existingRes = await env.DB.prepare(`SELECT nama, kelompok FROM pickup_entries WHERE kategori = ?`).bind(kategori).all();
-          const seenKeys = new Set((existingRes.results || []).map(r => `${norm(r.nama)}|${norm(r.kelompok)}`));
+          const existingRes = await env.DB.prepare(
+            `SELECT id, nama, kelompok, jumlah, qty_diambil, payment_status, catatan FROM pickup_entries WHERE kategori = ?`
+          ).bind(kategori).all();
+          const existingMap = new Map();
+          for (const r of (existingRes.results || [])) {
+            existingMap.set(`${norm(r.nama)}|${norm(r.kelompok)}`, r);
+          }
 
           const delimiter = detectDelimiter(raw);
           const lines = raw.split(/\r?\n/).map(l => l.trim()).filter(Boolean);
@@ -1734,15 +2033,20 @@ export default {
           const now = new Date().toISOString();
 
           const stmts = [];
+          const seenBatch = new Set();
+          let importedCount = 0;
+          let updatedCount = 0;
           let skippedDuplicates = 0;
           let addedQty = 0;
+
           for (let i = startIdx; i < lines.length; i++) {
             const cols = parseCSVLine(lines[i], delimiter);
             const nama = (cols[0] || '').trim();
             const kelompok = (cols[1] || '').trim();
             const defaultQty = isSantriOrSmpCat(kategori) ? 3 : 1;
             const jRaw = String(cols[2] ?? '').trim();
-            const jumlah = jRaw === '' ? defaultQty : Math.max(1, Math.floor(Number(jRaw) || defaultQty));
+            const parsedQty = Number(jRaw);
+            const jumlah = jRaw === '' ? defaultQty : Math.max(0, Number.isFinite(parsedQty) ? Math.floor(parsedQty) : defaultQty);
             const pCol = String(cols[3] ?? '').trim();
             const payRaw = norm(pCol);
             const paymentStatus = pCol === ''
@@ -1756,10 +2060,27 @@ export default {
             if (!nama) continue;
 
             const dupKey = `${norm(nama)}|${norm(kelompok)}`;
-            if (seenKeys.has(dupKey)) { skippedDuplicates++; continue; }
-            seenKeys.add(dupKey);
-            addedQty += jumlah;
+            if (seenBatch.has(dupKey)) { skippedDuplicates++; continue; }
+            seenBatch.add(dupKey);
 
+            const ex = existingMap.get(dupKey);
+            if (ex) {
+              if (!updateExisting) { skippedDuplicates++; continue; }
+              const nextQtyDiambil = Math.min(jumlah, Number(ex.qty_diambil) || 0);
+              const nextStatus = nextQtyDiambil <= 0 ? 'belum' : nextQtyDiambil >= jumlah ? 'diambil' : 'sebagian';
+              const nextCat = catatan !== '' ? catatan : (ex.catatan || '');
+              const nextPay = pCol !== '' ? paymentStatus : (ex.payment_status || paymentStatus);
+              stmts.push(
+                env.DB.prepare(
+                  `UPDATE pickup_entries SET jumlah = ?, qty_diambil = ?, status = ?, payment_status = ?, catatan = ?, updated_at = ? WHERE id = ?`
+                ).bind(jumlah, nextQtyDiambil, nextStatus, nextPay, nextCat, now, ex.id)
+              );
+              updatedCount++;
+              continue;
+            }
+
+            addedQty += jumlah;
+            importedCount++;
             stmts.push(
               env.DB.prepare(
                 `INSERT INTO pickup_entries
@@ -1770,7 +2091,7 @@ export default {
           }
 
           if (stmts.length === 0) {
-            return json({ ok: false, error: skippedDuplicates > 0 ? `Semua ${skippedDuplicates} data sudah ada (duplikat dilewati).` : 'Tidak ada baris valid. Format: nama, kamar/kelas, jumlah, status_bayar, catatan' }, 400);
+            return json({ ok: false, error: skippedDuplicates > 0 ? `Semua ${skippedDuplicates} data sudah ada (duplikat dilewati). Centang "Perbarui data lama" jika ingin mengupdate.` : 'Tidak ada baris valid. Format: nama, kamar/kelas, jumlah, status_bayar, catatan' }, 400);
           }
 
           for (let i = 0; i < stmts.length; i += 100) await env.DB.batch(stmts.slice(i, i + 100));
@@ -1779,11 +2100,11 @@ export default {
             entry_id: 0,
             kategori,
             aksi: 'import_csv',
-            nama: `Impor CSV ${stmts.length} data`,
+            nama: `Impor CSV (${importedCount} baru, ${updatedCount} update)`,
             kelompok: '',
             qty: addedQty,
             payment_status: '',
-            catatan: skippedDuplicates > 0 ? `Lewati ${skippedDuplicates} duplikat` : '',
+            catatan: skippedDuplicates > 0 ? `Lewati ${skippedDuplicates} duplikat` : (updateExisting ? 'Mode perbarui data lama' : ''),
             petugas: String(body.petugas || '').trim() || 'Koordinator',
             role: auth.role
           });
@@ -1794,7 +2115,16 @@ export default {
           if (sisaInfo && (kategori === 'sisa_bebas' || kategori === 'po') && sisaInfo.po_total + sisaInfo.sisa_used > sisaInfo.pool_total) {
             quotaWarning = `Perhatian: total Order + Sisa Bebas (${sisaInfo.po_total + sisaInfo.sisa_used}) melebihi kuota induk Pre-Order (${sisaInfo.pool_total}).`;
           }
-          return json({ ok: true, imported: stmts.length, added_qty: addedQty, skipped_duplicates: skippedDuplicates, quota_warning: quotaWarning, sisa_info: sisaInfo, santri_sync: santriSync });
+          return json({
+            ok: true,
+            imported: importedCount,
+            updated: updatedCount,
+            added_qty: addedQty,
+            skipped_duplicates: skippedDuplicates,
+            quota_warning: quotaWarning,
+            sisa_info: sisaInfo,
+            santri_sync: santriSync
+          });
         }
 
         if (req.method === 'POST' && path === '/api/pickups/clear-category') {
@@ -1831,7 +2161,7 @@ export default {
 
         if (req.method === 'POST' && path === '/api/admin/verify') return json({ ok: true });
 
-        // BARU: Koor ACC / Tolak permintaan gabung (W ikut Plotingan A milik Q)
+        // Koor ACC / Tolak permintaan gabung
         if (req.method === 'POST' && path === '/api/admin/decide-join') {
           const b = await req.json();
           const id = Number(b.id);
@@ -1847,7 +2177,7 @@ export default {
           return json({ ok: true, status: newStatus, actor_names: jr.actor_names, plotting_id: jr.plotting_id });
         }
 
-        // BARU: Koor keluarkan 1 anggota gabung tanpa melepas rute utama
+        // Koor keluarkan 1 anggota gabung tanpa melepas rute utama
         if (req.method === 'POST' && path === '/api/admin/remove-join') {
           const b = await req.json();
           const id = Number(b.id);
@@ -1857,7 +2187,7 @@ export default {
           return json({ ok: true, actor_names: jr.actor_names, plotting_id: jr.plotting_id });
         }
 
-        // BARU: Koor ubah susunan tim & kendaraan pada rute aktif
+        // Koor ubah susunan tim & kendaraan pada rute aktif
         if (req.method === 'POST' && path === '/api/admin/update-route-team') {
           const b = await req.json();
           const id = Number(b.id || b.plotting_id);
@@ -1871,14 +2201,11 @@ export default {
           if (actors.length === 0) return json({ ok: false, error: 'Minimal 1 nama pengantar wajib diisi.' }, 400);
 
           const kendaraan = b.kendaraan !== undefined ? String(b.kendaraan || '').trim() : (plot.kendaraan || '');
-          const kn = norm(kendaraan);
-          let tarif = Number(plot.tarif_snapshot || 0);
-          if (b.kendaraan !== undefined && (kn.includes('motor') || kn.includes('mobil'))) {
-            const sRows = await env.DB.prepare(`SELECT key, value FROM settings`).all();
-            const sMap = {};
-            for (const r of (sRows.results || [])) sMap[r.key] = Number(r.value || 0);
-            tarif = kn.includes('motor') ? (sMap.tarif_motor || 0) : (sMap.tarif_mobil || 0);
-          }
+          const settings = await getSettingsMap(env);
+          const plotTarifMap = safeJsonParse(settings.plot_tarif_map, {});
+          const tarif = (b.kendaraan !== undefined)
+            ? computePlotTarif(settings, plotTarifMap, id, kendaraan)
+            : Number(plot.tarif_snapshot || 0);
 
           await env.DB.prepare(
             `UPDATE plottings SET petugas = ?, petugas_2 = ?, petugas_3 = ?, kendaraan = ?, tarif_snapshot = ? WHERE id = ?`
@@ -1887,15 +2214,93 @@ export default {
           return json({ ok: true, plotting_id: id, team: actors, kendaraan, tarif_snapshot: tarif });
         }
 
-        if (req.method === 'POST' && path === '/api/admin/settings') {
+        // BARU: Koor atur zona, tarif khusus, status cair, dan void per plotingan (tanpa migrasi D1)
+        if (req.method === 'POST' && path === '/api/admin/set-plot-tarif') {
           const b = await req.json();
-          for (const key of ['tarif_motor', 'tarif_mobil', 'tarif_ikut']) {
-            if (b[key] !== undefined) {
-              await env.DB.prepare(
-                `INSERT INTO settings (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value`
-              ).bind(key, String(Math.max(0, Number(b[key] || 0)))).run();
+          const plotId = Number(b.plotting_id || b.id);
+          if (!plotId) return json({ ok: false, error: 'plotting_id wajib diisi.' }, 400);
+
+          const plot = await env.DB.prepare(`SELECT id, nama_rute, kendaraan FROM plottings WHERE id = ?`).bind(plotId).first();
+          if (!plot) return json({ ok: false, error: 'Plotingan tidak ditemukan.' }, 404);
+
+          const settings = await getSettingsMap(env);
+          const plotTarifMap = safeJsonParse(settings.plot_tarif_map, {});
+          const prev = plotTarifMap[String(plotId)] || {};
+          const next = { ...prev };
+          const changes = [];
+          const ts = nowWIB();
+
+          if (b.zona !== undefined && ['dekat', 'sedang', 'jauh'].includes(norm(b.zona))) {
+            next.zona = norm(b.zona);
+            changes.push(`Zona: ${next.zona}`);
+          }
+          if (b.custom !== undefined) {
+            const rawC = String(b.custom ?? '').trim();
+            if (rawC === '') {
+              delete next.custom;
+              changes.push('Rp khusus dihapus');
+            } else {
+              const numC = Math.max(0, Math.floor(Number(rawC) || 0));
+              next.custom = numC;
+              changes.push(`Rp khusus: ${numC}`);
             }
           }
+          if (b.paid !== undefined) {
+            next.paid = Boolean(b.paid);
+            next.paid_at = next.paid ? ts : '';
+            changes.push(next.paid ? 'Ditandai Sudah Cair' : 'Ditandai Belum Cair');
+          }
+          if (b.void !== undefined) {
+            next.void = Boolean(b.void);
+            next.void_note = String(b.void_note || '').trim();
+            changes.push(next.void ? `Transport dibatalkan${next.void_note ? ' (' + next.void_note + ')' : ''}` : 'Transport diaktifkan kembali');
+          }
+
+          plotTarifMap[String(plotId)] = next;
+          await setSettingValue(env, 'plot_tarif_map', JSON.stringify(plotTarifMap));
+
+          const newTarif = computePlotTarif(settings, plotTarifMap, plotId, plot.kendaraan || 'motor');
+          await env.DB.prepare(`UPDATE plottings SET tarif_snapshot = ? WHERE id = ?`).bind(newTarif, plotId).run();
+
+          await logPickupEvent(env, {
+            entry_id: plotId,
+            kategori: 'transport',
+            aksi: 'ubah_transport',
+            nama: plot.nama_rute,
+            kelompok: plot.kendaraan || '',
+            qty: newTarif,
+            payment_status: next.paid ? 'lunas' : 'belum_lunas',
+            catatan: changes.join(' • '),
+            petugas: 'Koordinator',
+            role: 'admin'
+          });
+
+          return json({ ok: true, plotting_id: plotId, tarif_cfg: next, tarif_snapshot: newTarif });
+        }
+
+        if (req.method === 'POST' && path === '/api/admin/settings') {
+          const b = await req.json();
+          const allowedKeys = ['tarif_motor_dekat', 'tarif_motor_sedang', 'tarif_motor_jauh', 'tarif_motor', 'tarif_mobil', 'tarif_ikut'];
+          for (const key of allowedKeys) {
+            if (b[key] !== undefined) {
+              const val = String(Math.max(0, Number(b[key] || 0)));
+              await setSettingValue(env, key, val);
+              if (key === 'tarif_motor_sedang') await setSettingValue(env, 'tarif_motor', val);
+              if (key === 'tarif_motor' && b.tarif_motor_sedang === undefined) await setSettingValue(env, 'tarif_motor_sedang', val);
+            }
+          }
+          await logPickupEvent(env, {
+            entry_id: 0,
+            kategori: 'transport',
+            aksi: 'ubah_tarif_default',
+            nama: 'Tarif Default Transport',
+            kelompok: '',
+            qty: 0,
+            payment_status: '',
+            catatan: 'Tarif default transport diperbarui Koordinator',
+            petugas: 'Koordinator',
+            role: 'admin'
+          });
           return json({ ok: true });
         }
 
@@ -2118,12 +2523,36 @@ export default {
                 env.DB.prepare(`DELETE FROM items WHERE id = ?`).bind(id)
               ]);
               if (item.plotting_id) await env.DB.prepare(`UPDATE plottings SET status = 'belum_tuntas', waktu_selesai = '' WHERE id = ? AND status = 'selesai'`).bind(item.plotting_id).run();
+              await logPickupEvent(env, {
+                entry_id: id,
+                kategori: 'items',
+                aksi: 'buka_kunci',
+                nama: item.nama,
+                kelompok: '',
+                qty: restoredQty,
+                payment_status: '',
+                catatan: `Buka kunci & gabung kembali ke baris induk (sebelumnya oleh ${item.petugas_nama || '-'})`,
+                petugas: 'Koordinator',
+                role: 'admin'
+              });
               return json({ ok: true, merged: true, restored_qty: restoredQty });
             }
           }
 
           await env.DB.prepare(`UPDATE items SET status = 'belum', locked = 0, catatan = '', waktu_update = '', petugas_nama = '', kendaraan_nama = '' WHERE id = ?`).bind(id).run();
           if (item.plotting_id) await env.DB.prepare(`UPDATE plottings SET status = 'belum_tuntas', waktu_selesai = '' WHERE id = ? AND status = 'selesai'`).bind(item.plotting_id).run();
+          await logPickupEvent(env, {
+            entry_id: id,
+            kategori: 'items',
+            aksi: 'buka_kunci',
+            nama: item.nama,
+            kelompok: '',
+            qty: Number(item.jumlah || 0),
+            payment_status: '',
+            catatan: `Buka kunci (sebelumnya oleh ${item.petugas_nama || '-'})`,
+            petugas: 'Koordinator',
+            role: 'admin'
+          });
           return json({ ok: true, merged: false });
         }
 
@@ -2258,6 +2687,7 @@ export default {
         if (req.method === 'POST' && path === '/api/admin/import-csv') {
           const b = await req.json();
           const raw = String(b.text || '').trim();
+          const updateExisting = Boolean(b.update_existing);
           if (!raw) return json({ ok: false, error: 'Data CSV kosong.' }, 400);
 
           const delimiter = detectDelimiter(raw);
@@ -2285,30 +2715,21 @@ export default {
 
           if (parsedRows.length === 0) return json({ ok: false, error: 'Tidak ada baris data valid untuk diimpor.' }, 400);
 
-          const reservedParentsRes = await env.DB.prepare(
-            `SELECT LOWER(TRIM(nama)) AS nm FROM items WHERE COALESCE(parent_item_id, 0) = 0 AND LOWER(TRIM(nama)) IN ('santri', 'smp', 'pre-order')`
+          const existingItemsRes = await env.DB.prepare(
+            `SELECT id, plotting_id, nama, area, no_wa, jumlah, status FROM items WHERE COALESCE(parent_item_id, 0) = 0`
           ).all();
-          const seenReserved = new Set((reservedParentsRes.results || []).map(r => r.nm));
-
-          const filteredRows = [];
-          let skippedDuplicates = 0;
-          for (const row of parsedRows) {
-            const n = norm(row.nama);
-            if (n === 'santri' || n === 'smp' || n === 'pre-order') {
-              if (seenReserved.has(n)) { skippedDuplicates++; continue; }
-              seenReserved.add(n);
-            }
-            filteredRows.push(row);
-          }
-
-          if (filteredRows.length === 0) {
-            return json({ ok: false, error: `Semua ${skippedDuplicates} baris parent (Santri/SMP/Pre-Order) sudah ada dan dilewati agar tidak duplikat.` }, 400);
+          const existingByName = new Map();
+          const seenReserved = new Set();
+          for (const it of (existingItemsRes.results || [])) {
+            const n = norm(it.nama);
+            if (n === 'santri' || n === 'smp' || n === 'pre-order') seenReserved.add(n);
+            if (!existingByName.has(n)) existingByName.set(n, it);
           }
 
           const existingPlots = (await env.DB.prepare(`SELECT id, nama_rute FROM plottings`).all()).results || [];
           const plotMap = {};
           for (const p of existingPlots) plotMap[norm(p.nama_rute)] = p.id;
-          for (const row of filteredRows) {
+          for (const row of parsedRows) {
             if (!plotMap[row.plotKey] && !newPlotSet.has(row.plotKey)) newPlotSet.set(row.plotKey, { name: row.plotName, area: row.area, pj: row.pjRek });
           }
 
@@ -2328,18 +2749,53 @@ export default {
           const seqMap = {};
           for (const m of maxRows) seqMap[m.plotting_id] = Number(m.mx || 0);
 
-          const itemStmts = filteredRows.map(row => {
+          const itemStmts = [];
+          let importedCount = 0;
+          let updatedCount = 0;
+          let skippedDuplicates = 0;
+          const seenBatch = new Set();
+
+          for (const row of parsedRows) {
+            const n = norm(row.nama);
+            if (seenBatch.has(n)) { skippedDuplicates++; continue; }
+            seenBatch.add(n);
+
+            const isReserved = n === 'santri' || n === 'smp' || n === 'pre-order';
+            const existing = existingByName.get(n);
+
+            if (existing) {
+              if (isReserved && !updateExisting) { skippedDuplicates++; continue; }
+              if (!updateExisting) { skippedDuplicates++; continue; }
+              const nextArea = row.area !== '' ? row.area : (existing.area || '');
+              const nextWa = row.no_wa !== '' ? row.no_wa : (existing.no_wa || '');
+              itemStmts.push(
+                env.DB.prepare(
+                  `UPDATE items SET jenis = ?, area = ?, no_wa = ?, jumlah = ? WHERE id = ?`
+                ).bind(row.jenis, nextArea, nextWa, row.jumlah, existing.id)
+              );
+              updatedCount++;
+              continue;
+            }
+
+            if (isReserved) seenReserved.add(n);
             const plotId = plotMap[row.plotKey];
             const nextUrutan = (seqMap[plotId] || 0) + 1;
             seqMap[plotId] = nextUrutan;
-            return env.DB.prepare(
-              `INSERT INTO items (plotting_id, urutan, jenis, nama, area, no_wa, jumlah, status, locked, dari_sisa, parent_item_id)
-               VALUES (?, ?, ?, ?, ?, ?, ?, 'belum', 0, 0, 0)`
-            ).bind(plotId, nextUrutan, row.jenis, row.nama, row.area, row.no_wa, row.jumlah);
-          });
+            itemStmts.push(
+              env.DB.prepare(
+                `INSERT INTO items (plotting_id, urutan, jenis, nama, area, no_wa, jumlah, status, locked, dari_sisa, parent_item_id)
+                 VALUES (?, ?, ?, ?, ?, ?, ?, 'belum', 0, 0, 0)`
+              ).bind(plotId, nextUrutan, row.jenis, row.nama, row.area, row.no_wa, row.jumlah)
+            );
+            importedCount++;
+          }
 
-          await env.DB.batch(itemStmts);
-          return json({ ok: true, imported: itemStmts.length, createdPlots, skipped_duplicates: skippedDuplicates });
+          if (itemStmts.length === 0) {
+            return json({ ok: false, error: `Semua ${skippedDuplicates} data sudah ada dan dilewati agar tidak menumpuk. Centang "Perbarui data lama" jika ingin mengupdate.` }, 400);
+          }
+
+          for (let i = 0; i < itemStmts.length; i += 100) await env.DB.batch(itemStmts.slice(i, i + 100));
+          return json({ ok: true, imported: importedCount, updated: updatedCount, createdPlots, skipped_duplicates: skippedDuplicates });
         }
 
         return json({ ok: false, error: 'Endpoint admin tidak ditemukan.' }, 404);
