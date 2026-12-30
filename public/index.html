@@ -119,6 +119,11 @@
     .alert {
       padding: 10px 12px; border-radius: 10px; font-size: 13px; margin-bottom: 12px;
     }
+    #toast {
+      position: fixed; top: 12px; left: 50%; transform: translateX(-50%);
+      width: min(692px, calc(100% - 28px)); z-index: 120; margin: 0;
+      box-shadow: 0 6px 18px rgba(0,0,0,0.14);
+    }
     .alert-err { background: var(--bad-soft); color: var(--bad); }
     .alert-ok { background: var(--ok-soft); color: var(--ok); }
     .tabs { display: flex; gap: 6px; flex-wrap: wrap; margin-bottom: 12px; }
@@ -150,6 +155,10 @@
     .skpi-num { font-size: 17px; font-weight: 900; }
     .skpi-lbl { font-size: 10.5px; color: var(--muted); font-weight: 700; text-transform: uppercase; }
     .b-warn { background: var(--warn-soft); color: var(--warn); }
+    .live-item-row {
+      display: flex; justify-content: space-between; align-items: flex-start; gap: 8px; flex-wrap: wrap;
+      padding: 8px 10px; border: 1px solid var(--line); border-radius: 10px; background: #f9fafb;
+    }
   </style>
 </head>
 <body>
@@ -230,6 +239,7 @@
           </div>
           <div class="tabs" style="margin-top:12px;">
             <button class="tab active" data-ktab="req">Antrean ACC <span id="badgeReqCount"></span></button>
+            <button class="tab" data-ktab="live">Pantauan <span id="badgeLiveCount"></span></button>
             <button class="tab" data-ktab="items">Tujuan & Diambil</button>
             <button class="tab" data-ktab="santri">Data Loket</button>
             <button class="tab" data-ktab="logs">Riwayat Loket</button>
@@ -244,6 +254,28 @@
             <div class="muted">Pengajuan gabung rute, pindah tujuan dari plotingan lain, atau alamat baru dari pengantar.</div>
             <div id="joinReqList" style="margin-top:10px; display:grid; gap:10px;"></div>
             <div id="reqList" style="margin-top:10px; display:grid; gap:10px;"></div>
+          </div>
+
+          <!-- TAB: PANTAUAN LIVE -->
+          <div id="ktab-live" class="hidden">
+            <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; flex-wrap:wrap;">
+              <div class="muted">Plotingan, pengantar, dan tujuan yang sedang dalam pengantaran sekarang.</div>
+              <div style="display:flex; gap:6px; align-items:center;">
+                <select id="kLiveFilter" style="width:auto; padding:6px 10px; font-size:12px;">
+                  <option value="all">Semua Tujuan</option>
+                  <option value="pending">Belum & Tunda</option>
+                  <option value="done">Sudah Terkirim</option>
+                </select>
+                <button id="btnKLiveRefresh" class="btn btn-ghost btn-sm" type="button">Segarkan</button>
+              </div>
+            </div>
+            <div class="skpi-grid">
+              <div class="skpi"><div class="skpi-num" id="lvKpiPlot">0</div><div class="skpi-lbl">Rute Aktif</div></div>
+              <div class="skpi"><div class="skpi-num" id="lvKpiTim">0</div><div class="skpi-lbl">Tim di Jalan</div></div>
+              <div class="skpi"><div class="skpi-num" style="color:var(--warn);" id="lvKpiSisa">0</div><div class="skpi-lbl">Sisa Belum (pcs)</div></div>
+              <div class="skpi"><div class="skpi-num" style="color:var(--ok);" id="lvKpiDone">0</div><div class="skpi-lbl">Terkirim (pcs)</div></div>
+            </div>
+            <div id="kLiveList" style="display:grid; gap:12px; margin-top:10px;"></div>
           </div>
 
           <!-- TAB: TUJUAN & DIAMBIL SENDIRI -->
@@ -688,6 +720,14 @@ const esc = s => String(s ?? '').replace(/[&<>"']/g, m => ({'&':'&amp;','<':'&lt
 const norm = s => String(s || '').trim().toLowerCase();
 const qtyOf = item => Math.max(0, Number(item?.jumlah ?? 0));
 
+function waLink(raw) {
+  let d = String(raw || '').replace(/\D+/g, '');
+  if (!d) return '';
+  if (d.startsWith('0')) d = '62' + d.slice(1);
+  else if (d.startsWith('8')) d = '62' + d;
+  return `https://wa.me/${d}`;
+}
+
 const urlParams = new URLSearchParams(location.search);
 const isSwitchMode = urlParams.get('ganti') === '1';
 const forceKoorMode = urlParams.get('koor') === '1';
@@ -1071,7 +1111,138 @@ async function handleCancelJoin(joinId) {
 }
 
 // ===== KOORDINATOR =====
+function renderKoorLive() {
+  const activePlots = state.plottings.filter(p => p.status === 'dalam_pengiriman');
+  $('badgeLiveCount').textContent = activePlots.length ? `(${activePlots.length})` : '';
+
+  const filterMode = $('kLiveFilter').value || 'all';
+  const peopleSet = new Set();
+  let sumSisa = 0;
+  let sumDone = 0;
+
+  for (const p of activePlots) {
+    [p.petugas, p.petugas_2, p.petugas_3].filter(Boolean).forEach(n => peopleSet.add(norm(n)));
+    (p.helpers || []).forEach(h => {
+      String(h.actor_names || '').split(',').map(norm).filter(Boolean).forEach(n => peopleSet.add(n));
+    });
+    const its = state.items.filter(i => i.plotting_id === p.id);
+    for (const it of its) {
+      if (it.status === 'terkirim') sumDone += qtyOf(it);
+      else sumSisa += qtyOf(it);
+    }
+  }
+
+  $('lvKpiPlot').textContent = activePlots.length;
+  $('lvKpiTim').textContent = peopleSet.size;
+  $('lvKpiSisa').textContent = sumSisa;
+  $('lvKpiDone').textContent = sumDone;
+
+  const box = $('kLiveList');
+  if (!activePlots.length) {
+    box.innerHTML = `<div class="plot-item"><div class="muted">Saat ini belum ada plotingan yang berstatus <b>Dalam Pengiriman</b>.</div></div>`;
+    return;
+  }
+
+  const stRank = { belum: 0, tunda: 1, terkirim: 2 };
+  box.innerHTML = activePlots.map(p => {
+    const team = [p.petugas, p.petugas_2, p.petugas_3].filter(Boolean).join(', ') || '-';
+    const helpersTxt = formatHelpersText(p);
+    const allIts = state.items.filter(i => i.plotting_id === p.id);
+    const totalPcs = allIts.reduce((s, i) => s + qtyOf(i), 0);
+    const donePcs = allIts.filter(i => i.status === 'terkirim').reduce((s, i) => s + qtyOf(i), 0);
+    const sisaPcs = Math.max(0, totalPcs - donePcs);
+    const pendingJoins = (state.join_requests || []).filter(j => j.status === 'pending' && j.plotting_id === p.id);
+
+    const visibleIts = [...allIts]
+      .filter(it => {
+        if (filterMode === 'pending') return it.status !== 'terkirim';
+        if (filterMode === 'done') return it.status === 'terkirim';
+        return true;
+      })
+      .sort((a, b) => (stRank[a.status] ?? 9) - (stRank[b.status] ?? 9) || (a.urutan - b.urutan) || (a.id - b.id));
+
+    const joinHtml = pendingJoins.map(j => `
+      <div class="live-item-row" style="background:#eff6ff;border-color:#93c5fd;">
+        <div>
+          <div style="font-weight:700;font-size:12.5px;">${esc(j.actor_names || '-')} <span class="badge b-pindah">Minta Gabung</span></div>
+          <div class="muted">${esc(j.kendaraan || '-')}</div>
+        </div>
+        <div class="row-actions">
+          <button class="btn btn-ok btn-sm" type="button" data-lvjoinacc="${j.id}">ACC Gabung</button>
+          <button class="btn btn-danger btn-sm" type="button" data-lvjoinrej="${j.id}">Tolak</button>
+        </div>
+      </div>
+    `).join('');
+
+    const itemsHtml = visibleIts.map(i => {
+      const pStr = String(i.petugas_nama || '');
+      const isLoketRow = pStr === 'Loket Pengambilan';
+      const isLoketParent = isLoketManagedParent(i);
+      const itemQty = qtyOf(i);
+      const stBadge = i.status === 'terkirim'
+        ? `<span class="badge b-selesai">Terkirim</span>`
+        : (i.status === 'tunda' ? `<span class="badge b-tunda">Tunda</span>` : `<span class="badge b-tersedia">Belum</span>`);
+      const wa = waLink(i.no_wa);
+      let actBtn = '';
+      if (i.status !== 'terkirim') {
+        actBtn = isLoketParent
+          ? `<button class="btn btn-ok btn-sm" type="button" disabled title="Kelola lewat tab Data Loket">Via Data Loket</button>`
+          : `<button class="btn btn-ok btn-sm" type="button" data-lvpicked="${i.id}" ${itemQty < 1 ? 'disabled' : ''}>Sudah Diambil</button>`;
+      } else {
+        actBtn = isLoketRow
+          ? `<button class="btn btn-warn btn-sm" type="button" disabled title="Batalkan lewat tab Data Loket atau /ambil.html">Dari Loket</button>`
+          : `<button class="btn btn-warn btn-sm" type="button" data-lvunlock="${i.id}">Buka Kunci</button>`;
+      }
+      return `
+        <div class="live-item-row">
+          <div style="min-width:180px;flex:1;">
+            <div style="font-size:13px;"><b>${esc(i.nama)}</b> ${stBadge}</div>
+            <div class="muted">${esc(i.area || '-')} • <b>${itemQty} pcs</b>${i.petugas_nama ? ` • Oleh: ${esc(i.petugas_nama)}` : ''}${i.waktu_update ? ` (${esc(i.waktu_update)})` : ''}</div>
+            ${i.catatan ? `<div class="muted">${esc(i.catatan)}</div>` : ''}
+          </div>
+          <div class="row-actions">
+            ${actBtn}
+            <button class="btn btn-ghost btn-sm" type="button" data-lvedit="${i.id}">Edit</button>
+            ${wa ? `<a class="btn btn-ghost btn-sm" href="${esc(wa)}" target="_blank" rel="noopener">WA</a>` : ''}
+          </div>
+        </div>
+      `;
+    }).join('') || `<div class="muted">Tidak ada tujuan pada filter ini.</div>`;
+
+    return `
+      <div class="plot-item" style="border-color:#93c5fd;">
+        <div class="plot-head">
+          <div>
+            <div class="plot-name">${esc(p.nama_rute)}</div>
+            <div class="plot-meta">${esc(p.area || 'Tanpa keterangan area')} • Berangkat: <b>${esc(p.waktu_ambil || '-')}</b></div>
+            <div class="plot-meta" style="margin-top:3px;">Tim utama: <b>${esc(team)}</b> (${esc(p.kendaraan || '-')})</div>
+            ${helpersTxt ? `<div class="plot-meta">Bantuan: <b>${esc(helpersTxt)}</b></div>` : ''}
+            <div class="sisa-pill">Terkirim: ${donePcs}/${totalPcs} pcs • Sisa: ${sisaPcs} pcs</div>
+          </div>
+          <span class="badge b-dalam">Dalam Pengiriman</span>
+        </div>
+        <div class="row-actions">
+          <button class="btn btn-primary btn-sm" type="button" data-lveditteam="${p.id}">Atur Tim</button>
+          <button class="btn btn-warn btn-sm" type="button" data-lvrelease="${p.id}">Lepas Paksa</button>
+        </div>
+        ${joinHtml ? `<div style="display:grid;gap:6px;">${joinHtml}</div>` : ''}
+        <div style="display:grid;gap:6px;margin-top:4px;">${itemsHtml}</div>
+      </div>
+    `;
+  }).join('');
+
+  box.querySelectorAll('[data-lveditteam]').forEach(b => b.onclick = () => openEditTeam(Number(b.dataset.lveditteam)));
+  box.querySelectorAll('[data-lvrelease]').forEach(b => b.onclick = () => forceRelease(Number(b.dataset.lvrelease)));
+  box.querySelectorAll('[data-lvjoinacc]').forEach(b => b.onclick = () => decideJoinAdmin(Number(b.dataset.lvjoinacc), 'approve'));
+  box.querySelectorAll('[data-lvjoinrej]').forEach(b => b.onclick = () => decideJoinAdmin(Number(b.dataset.lvjoinrej), 'reject'));
+  box.querySelectorAll('[data-lvpicked]').forEach(b => b.onclick = () => openPickedModal(Number(b.dataset.lvpicked)));
+  box.querySelectorAll('[data-lvunlock]').forEach(b => b.onclick = () => unlockItem(Number(b.dataset.lvunlock)));
+  box.querySelectorAll('[data-lvedit]').forEach(b => b.onclick = () => openEdit(Number(b.dataset.lvedit)));
+}
+
 function renderKoor() {
+  renderKoorLive();
+
   const pendingReqs = state.item_requests.filter(r => r.status === 'pending');
   const pendingJoins = (state.join_requests || []).filter(j => j.status === 'pending');
   const totalPending = pendingReqs.length + pendingJoins.length;
@@ -1576,6 +1747,8 @@ $('btnViewDash').onclick = () => {
 $('btnToggleKoor').onclick = () => showKoorView($('secKoor').classList.contains('hidden'));
 $('btnBackMasuk').onclick = () => showKoorView(false);
 $('btnRefreshMasuk').onclick = loadState;
+$('btnKLiveRefresh').onclick = loadState;
+$('kLiveFilter').onchange = renderKoorLive;
 $('btnKoorRefresh').onclick = async () => {
   await loadState();
   if (adminPin) {
@@ -1619,9 +1792,10 @@ document.querySelectorAll('[data-ktab]').forEach(btn => {
   btn.onclick = () => {
     activeKTab = btn.dataset.ktab;
     document.querySelectorAll('[data-ktab]').forEach(b => b.classList.toggle('active', b === btn));
-    ['req', 'items', 'santri', 'logs', 'plots', 'couriers', 'csv', 'tarif'].forEach(k => {
+    ['req', 'live', 'items', 'santri', 'logs', 'plots', 'couriers', 'csv', 'tarif'].forEach(k => {
       $('ktab-' + k).classList.toggle('hidden', k !== activeKTab);
     });
+    if (activeKTab === 'live' && adminPin) renderKoorLive();
     if (activeKTab === 'santri' && adminPin) loadSantri(santriCat, true);
     if (activeKTab === 'logs' && adminPin) loadKoorLogs();
   };
