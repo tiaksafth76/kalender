@@ -727,6 +727,7 @@
                   ${noteBadges}
                   ${srcBadge}
                 </div>
+                ${(cat === 'po' && it.created_at) ? `<div class="meta" style="margin-top:4px;">Masuk: <b>${esc(fmtWib(it.created_at))}</b></div>` : ''}
                 ${(!isDone && isUnpaid) ? `<div class="unpaid-note">⚠ Belum Lunas — tetap boleh diserahkan</div>` : ''}
                 ${(isDone || isPartial) ? `<div class="meta" style="margin-top:4px;">Oleh: <b>${esc(it.diambil_oleh || '-')}</b> • ${esc(fmtWib(it.diambil_at))}</div>` : ''}
               </div>
