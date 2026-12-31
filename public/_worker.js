@@ -35,6 +35,37 @@ function norm(s) {
   return String(s || '').trim().toLowerCase();
 }
 
+function escapeHtml(s) {
+  return String(s == null ? '' : s)
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;');
+}
+
+async function sendTelegramMessage(env, htmlText) {
+  const token = String(env.TELEGRAM_BOT_TOKEN || '').trim();
+  const chatId = String(env.TELEGRAM_CHAT_ID || '').trim();
+  if (!token || !chatId) return { sent: false, reason: 'not_configured' };
+  try {
+    const res = await fetch(`https://api.telegram.org/bot${token}/sendMessage`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        chat_id: chatId,
+        text: htmlText,
+        parse_mode: 'HTML',
+        disable_web_page_preview: true
+      })
+    });
+    if (!res.ok) {
+      return { sent: false, status: res.status };
+    }
+    return { sent: true };
+  } catch (e) {
+    return { sent: false, error: String(e?.message || e) };
+  }
+}
+
 function safeJsonParse(raw, fallback) {
   try {
     const parsed = JSON.parse(String(raw || ''));
@@ -1511,7 +1542,7 @@ export default {
         if (!externalRef || !nama) return json({ ok: false, error: 'external_ref dan nama wajib diisi.' }, 400);
 
         const existing = await env.DB.prepare(
-          `SELECT id, kategori, nama, kelompok, jumlah, qty_diambil, status, payment_status, source, external_ref, catatan
+          `SELECT id, kategori, nama, kelompok, jumlah, qty_diambil, status, payment_status, source, external_ref, catatan, created_at
            FROM pickup_entries WHERE kategori = 'po' AND external_ref = ? LIMIT 1`
         ).bind(externalRef).first();
 
@@ -1540,7 +1571,22 @@ export default {
 
         const santriSync = await syncPickupCategoryToItems(env, 'po');
         const sisaInfo = await getSisaPoolInfo(env);
-        return json({ ok: true, duplicate: false, item, sisa_info: sisaInfo, santri_sync: santriSync });
+
+        const payLabel = paymentStatus === 'lunas' ? 'Lunas' : paymentStatus === 'cod' ? 'COD' : 'Belum Lunas';
+        const tgLines = [
+          '<b>📦 Order Baru Masuk</b>',
+          `Kode: <code>${escapeHtml(externalRef)}</code>`,
+          `Nama: <b>${escapeHtml(nama)}</b>`,
+          `Kontak/Info: ${escapeHtml(kelompok)}`,
+          `Jumlah: <b>${qty} pcs</b>`,
+          `Pembayaran: ${escapeHtml(payLabel)}`
+        ];
+        if (catatan) tgLines.push(`Catatan: ${escapeHtml(catatan)}`);
+        tgLines.push(`Waktu: ${escapeHtml(nowWIB())}`);
+        if (sisaInfo) tgLines.push(`Sisa Kuota: ${sisaInfo.remaining} pcs`);
+        const telegram = await sendTelegramMessage(env, tgLines.join('\n'));
+
+        return json({ ok: true, duplicate: false, item, sisa_info: sisaInfo, santri_sync: santriSync, telegram });
       }
 
       // ===== LOKET PENGAMBILAN (/ambil.html) =====
@@ -1552,10 +1598,13 @@ export default {
         if (req.method === 'GET' && path === '/api/pickups') {
           const kategori = (url.searchParams.get('kategori') || '').trim();
           if (!PICKUP_CATEGORIES.has(kategori)) return json({ ok: false, error: 'Kategori tidak valid.' }, 400);
+          const orderSql = kategori === 'po'
+            ? 'ORDER BY id DESC'
+            : 'ORDER BY status ASC, kelompok ASC, nama ASC';
           const res = await env.DB.prepare(
             `SELECT id, parent_item_id, kategori, nama, kelompok, jumlah, qty_diambil, status,
-                    payment_status, source, external_ref, catatan, diambil_oleh, diambil_at, updated_at
-             FROM pickup_entries WHERE kategori = ? ORDER BY status ASC, kelompok ASC, nama ASC`
+                    payment_status, source, external_ref, catatan, diambil_oleh, diambil_at, created_at, updated_at
+             FROM pickup_entries WHERE kategori = ? ${orderSql}`
           ).bind(kategori).all();
           const sisaInfo = (kategori === 'po' || kategori === 'sisa_bebas') ? await getSisaPoolInfo(env) : null;
           const orderMetaMap = kategori === 'po' ? await getSettingJson(env, 'order_meta_map', {}) : null;
